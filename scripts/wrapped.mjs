@@ -417,6 +417,19 @@ const data = {
     ] },
 };
 
+// Duel code: a short, share-safe summary (numbers and a first name, no prompts, no project names) that friends can paste
+// into a duel page to compare. Format: "CW1:" + base64url(JSON) with one-letter keys.
+{
+  const hrs = A.hours || [], hrSum = hrs.reduce((a, b) => a + b, 0) || 1;
+  const late = [23, 0, 1, 2, 3, 4].reduce((a, h) => a + (hrs[h] || 0), 0);
+  const duel = {
+    n: String(name || 'Anon').slice(0, 18), h: data.totals.activeHours, p: data.totals.prompts, a: data.totals.toolCalls,
+    l: data.totals.linesWritten, g: data.totals.subagents, d: data.totals.activeDays, k: data.totals.longestStreak || 0,
+    b: data.biggestDay?.prompts || 0, i: data.receipts.interrupts, o: Math.round(late / hrSum * 100), u: data.value.usd, c: code,
+  };
+  data.duelCode = 'CW1:' + Buffer.from(JSON.stringify(duel), 'utf8').toString('base64url');
+}
+
 // ---------- render ----------
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const jsonPath = path.join(OUT_DIR, `claude-wrapped-${YEAR}.json`);
@@ -435,6 +448,7 @@ log('');
 log(`Done. ${t.prompts.toLocaleString()} prompts, ${t.activeHours.toLocaleString()} hours, ${t.activeDays} active days, top model ${models[0]?.name || 'n/a'}, personality ${persona.name}.`);
 if (cowork) log(`Cowork: ${cowork.sessions.toLocaleString()} sessions, ${cowork.prompts.toLocaleString()} prompts, ${cowork.toolCalls.toLocaleString()} tool calls, ${cowork.activeHours} hours.`);
 if (chat) log(`Claude app: ${chat.conversations.toLocaleString()} chats, ${chat.messages.toLocaleString()} messages, ${chat.artifacts} artifacts.`);
+log(`Duel code (numbers only, safe to share): ${data.duelCode}`);
 if (data.coverage.partial) log(`Note: your Claude Code history starts ${codeFirstDay}. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is raised.`);
 console.log(htmlPath);
 

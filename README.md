@@ -1,12 +1,12 @@
 # Claude Wrapped
 
-Your year with Claude, told like Spotify Wrapped. Type `/claude-wrapped` in Claude Code, and it turns the history already on your computer into a story: your hours, top model, most-played skills, your biggest day, the receipts, and your Claude personality, with its own music and a share card at the end.
+Your year with Claude, told like Spotify Wrapped. One command turns the history already on your computer into a story: your hours, top model, most-played skills, your biggest day, the receipts, your Claude personality, and a duel against your friends.
 
-Presented by AIS. An unofficial fan project, not affiliated with Anthropic or Spotify.
+An unofficial fan project, not affiliated with Anthropic or Spotify. This is a fork of [claude-wrapped by Nate Herk](https://github.com/nateherkai/claude-wrapped) (MIT). The classic look is presented by AIS.
 
 ![Claude Wrapped slides: cover, hours, top model, receipts, personality, and the share card](docs/hero.jpg)
 
-## What you'll get
+## What the classic look gives you
 
 Up to 23 full-screen slides you tap through like a story, with a soundtrack that builds as the reveals get bigger. These screenshots use sample data from a made-up user, so yours will show your own numbers.
 
@@ -25,29 +25,56 @@ At the end you get a 1080x1920 share card in four colors. It leaves out your pro
 |:---:|:---:|:---:|:---:|
 | <img src="docs/card-1.jpg" width="180" alt="Share card, orange"> | <img src="docs/card-2.jpg" width="180" alt="Share card, purple"> | <img src="docs/card-3.jpg" width="180" alt="Share card, dark"> | <img src="docs/card-4.jpg" width="180" alt="Share card, pink"> |
 
-## Install
+## Three ways to run it
 
-You need [Claude Code](https://claude.com/claude-code) and Node 18 or newer (`node --version`; get it at [nodejs.org](https://nodejs.org)).
+You need Node 18 or newer (`node --version`; get it at [nodejs.org](https://nodejs.org)). No other installs, no API key, no account.
 
-**Easiest:** open Claude Code and paste this:
+**1. As a Claude Code skill (paste one sentence).** Open [Claude Code](https://claude.com/claude-code) and paste:
 
 ```
-Install the skill from https://github.com/nateherkai/claude-wrapped into my ~/.claude/skills/claude-wrapped folder
+Install the skill from https://github.com/LIMO011111111/claude-wrapped into my ~/.claude/skills/claude-wrapped folder
 ```
 
-**Or do it yourself:**
+Then start a new chat and type `/claude-wrapped`. Claude scans your history, builds the page and opens it in your browser.
 
-Mac or Linux:
+**2. With npx (one line, nothing to keep).**
 
 ```bash
-git clone https://github.com/nateherkai/claude-wrapped ~/.claude/skills/claude-wrapped
+npx github:LIMO011111111/claude-wrapped
 ```
 
-Windows (PowerShell):
+npx downloads this repository into its cache and runs it. Add options after it, for example `npx github:LIMO011111111/claude-wrapped --chat ~/Downloads/data-2026-12-01.zip`.
 
-```powershell
-git clone https://github.com/nateherkai/claude-wrapped "$env:USERPROFILE\.claude\skills\claude-wrapped"
+**3. With git clone.**
+
+```bash
+git clone https://github.com/LIMO011111111/claude-wrapped ~/.claude/skills/claude-wrapped
 ```
+
+```bash
+node ~/.claude/skills/claude-wrapped/scripts/wrapped.mjs
+```
+
+The clone also works as the skill from way 1. On Windows, clone into `"$env:USERPROFILE\.claude\skills\claude-wrapped"` instead.
+
+Options for every way: `--template cards|classic` (default `cards`), `--year 2025`, `--name Alex`, `--chat <export zip>`, `--out <folder>`, `--no-open`.
+
+The page is saved to `~/claude-wrapped/claude-wrapped-<year>.html`, next to `claude-wrapped-<year>.json` with all the numbers. It's one file, so you can open it again any time.
+
+## Two looks
+
+- **cards** (default): one scrolling column of story cards. Cover, first message, hours with a guess first, your busiest day minute by minute, messages per month and a day calendar, your clock and a weekday by hour grid, the short messages you sent on repeat, your longest and shortest message, top projects, the fails, a badge pack with rare pulls, models and model eras, the receipt, how Claude worked, Claude on its own, Cowork, your personality, the duel and the totals. A card only appears when there is data for it.
+- **classic** (`--template classic`): the original tap-through story with music and a share card, shown in the screenshots below.
+
+## The duel
+
+Every run prints a line that starts with `CW1:` and puts the same code on the duel card. Send your code to friends and paste theirs into the duel card: whoever leads a category takes the point. From three players on, the card names your Claude twin (the player whose numbers look most like yours) and adds a group summary.
+
+**What a code contains:** your first name and a handful of numbers: hours, messages typed, actions, lines written, helper agents, active days, longest streak, biggest day, times you cut Claude off, share of messages after 23:00, list price, your four letters and your messages per hour of the day (24 counts). No prompts, no project names, no chat titles. It is base64url text, so anyone can decode it and see exactly that.
+
+**Duel link:** the duel card has a "Copy duel link" button. The link is the page address followed by `#` and all codes in the duel, separated by commas. When a friend opens their own page with your codes after the `#`, the codes are added to their duel. Browsers never send the part after `#` to a server. The base address is the constant `DUEL_BASE_URL` at the top of the script in `assets/template-cards.html`; it is empty by default, which means the page's own file address. Set it to a hosted duel page later and the links point there.
+
+Codes you add are kept in your browser's local storage and nowhere else.
 
 ## Run
 
@@ -57,17 +84,7 @@ Start a new Claude Code chat and type:
 /claude-wrapped
 ```
 
-Claude scans your history, builds the page, and opens it in your browser. Turn the sound on and tap through. At the end, pick a color and save your card.
-
-You can also run it without Claude:
-
-```bash
-node ~/.claude/skills/claude-wrapped/scripts/wrapped.mjs
-```
-
-Options: `--year 2025`, `--name Alex`, `--chat <export zip>`, `--out <folder>`, `--no-open`.
-
-The page is saved to `~/claude-wrapped/claude-wrapped-<year>.html`. It's one file, so you can open it again any time.
+Claude scans your history, builds the page, and opens it in your browser. With the classic look, turn the sound on and tap through; at the end, pick a color and save your card.
 
 ## Use the Claude app too?
 
@@ -83,7 +100,7 @@ The export format isn't published, so if your export reads as zero chats, the sc
 
 ## Privacy
 
-Everything runs on your computer and nothing is uploaded. The page shows your first prompt of the year, your project folder names, and your longest chat's title. The share card leaves all of those out, so it's safe to post.
+Everything runs on your computer and nothing is uploaded. The scripts make no network calls. The page loads its fonts from Google Fonts when you are online (no data goes with that request) and falls back to system fonts offline. The page shows your first prompt of the year, your project folder names, the short messages you sent most often, your longest chat's title and your Cowork folder names, so keep the page itself to yourself. The duel code and the classic share card leave all of those out, so they're safe to share.
 
 ## Want a full year next time?
 
@@ -101,6 +118,8 @@ Claude Code deletes sessions older than 30 days by default. To keep a whole year
 - **Project hours are clock time.** A project's hours are the minutes in which any of its sessions was active, so sessions running side by side count once, the same way as the yearly total. The summed Claude time is still in the JSON as `summedHours`.
 - **Duel code.** Every run prints a line starting with `CW1:` and stores it as `duelCode` in the JSON. It is a base64url-encoded JSON object with one-letter keys: first name, hours, prompts, tool calls, lines written, subagents, active days, longest streak, biggest day, interruptions, share of prompts between 23:00 and 05:00, list-price value, the four-letter code and, under `z`, your prompts per hour of the day (24 counts, for the night-shift league). It holds no prompts, no project names and no chat titles, so friends can swap codes and compare.
 
+- **Cards template and new numbers.** `--template cards` (now the default) builds the scrolling card page from `assets/template-cards.html`; `--template classic` builds the original story unchanged. The JSON has new keys for it, all counted after the copied-history dedupe: `months` (messages per month for Claude Code, Cowork and chat, and active hours per month), `punch` (messages per weekday times 24 plus hour, Sunday first), `days` (longest day and days over 8 hours), `parallel` (most Claude Code sessions and most subagents active in the same minute, with the minute), `dayTimeline` (the busiest day, one row of active minute runs per session, gaps under 5 minutes closed), `modelEras` (the model with the most output tokens per month), `repeats` (top five messages of 25 characters or fewer that were sent more than once), `extremes` (longest and shortest message by characters; the text of the longest is never stored, the shortest only when it has 5 characters or fewer), `autonomy` (subagent hours, distinct files written, test runs, builds, most actions after one prompt, unattended hours and the longest unattended stretch), `failures` (tool results with `is_error`, the longest run of failed results in a row, sessions continued from a summary, `git reset --hard`, retry prompts), `nightShare` and `bashCommands`. Unattended means: a minute in which a Claude Code session did something while nobody had typed a prompt in any Claude Code session for more than 10 minutes. The cards page embeds no logos.
+
 ## License
 
-MIT. The AIS logo in `assets/` is a trademark of AI Automation Society and isn't covered by the license.
+MIT, see `LICENSE`. Original tool by Nate Herk. The AIS logo in `assets/` is a trademark of AI Automation Society and isn't covered by the license.

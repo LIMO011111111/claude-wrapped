@@ -1,12 +1,12 @@
 ---
 name: claude-wrapped
-description: Use when someone says "claude wrapped", "/claude-wrapped", "my Claude Wrapped", "my year with Claude", "my year in Claude Code", or asks for a Spotify Wrapped style recap of how they used Claude. Reads the local Claude Code history on this computer (sessions, prompts, models, skills, tools, projects, hours), plus a claude.ai chat export if they give one, then builds a Wrapped-style story page with music, a guess-the-number quiz, a Claude personality, and a shareable 1080x1920 summary card, presented by AIS. Nothing is uploaded.
-argument-hint: [path to claude.ai export zip] [--year 2026] [--name Alex]
+description: Use when someone says "claude wrapped", "/claude-wrapped", "my Claude Wrapped", "my year with Claude", "my year in Claude Code", or asks for a Spotify Wrapped style recap of how they used Claude. Reads the local Claude Code history on this computer (sessions, prompts, models, skills, tools, projects, hours), plus a claude.ai chat export if they give one, then builds a Wrapped-style page: by default a scrolling column of story cards with a guess-the-hours quiz, a minute-by-minute busiest day, badges, a Claude personality and a duel against friends' codes; with --template classic the original story with music and a 1080x1920 share card, presented by AIS. Nothing is uploaded.
+argument-hint: [path to claude.ai export zip] [--year 2026] [--name Alex] [--template cards|classic]
 ---
 
 # Claude Wrapped
 
-One command turns a person's Claude history into a Spotify Wrapped style story: up to 24 full-screen slides with a soundtrack, then a share card they can save and post. Everything runs on their computer. No API key, no install, no upload.
+One command turns a person's Claude history into a Spotify Wrapped style page. The default look (`cards`) is one scrolling column of story cards ending in a duel against friends' codes. The `classic` look is up to 24 full-screen slides with a soundtrack, then a share card. Everything runs on their computer. No API key, no install, no upload.
 
 It reads two sources:
 
@@ -28,7 +28,7 @@ It reads two sources:
    - If they say they downloaded their export but didn't give a path, look for the newest `data-*.zip` in their Downloads folder, tell them which file you found, and confirm before using it. It holds their private chats.
    - Otherwise run without `--chat`. Don't ask about an export unless step 3 finds no Claude Code history.
 
-3. Build the Wrapped. Pass any other arguments they gave (`--year`, `--name`). The script prints progress to stderr and the finished page path to stdout, then opens the page in their browser.
+3. Build the Wrapped. Pass any other arguments they gave (`--year`, `--name`, `--template`). Use `--template classic` only if they ask for the music version or the share card. The script prints progress to stderr and the finished page path to stdout, then opens the page in their browser.
 
    ```bash
    node "<this skill folder>/scripts/wrapped.mjs" [--chat "<export path>"]
@@ -40,11 +40,17 @@ It reads two sources:
    - If it exits saying there's no history, they've barely used Claude Code on this computer. If they mostly use the Claude app, walk them through the export: on claude.ai or Claude Desktop, Settings > Privacy > Export data. Anthropic emails a download link that expires after 24 hours and isn't available from the phone apps. On Team and Enterprise plans an owner may have to allow it. Then run again with `--chat`.
    - If it says it couldn't read the export, it still builds from the Claude Code logs when there are any. Tell them what failed.
 
-4. Read the JSON written next to the page (`claude-wrapped-<year>.json`; `chat` and `cowork` hold the export numbers, `cowork` is `null` without Cowork sessions) and give them a short teaser, without spoiling the reveals: their hours, top model, and that a personality is waiting at the end. Then give the page path and tell them to turn the sound on and tap through.
+4. Read the JSON written next to the page (`claude-wrapped-<year>.json`; `chat` and `cowork` hold the export numbers, `cowork` is `null` without Cowork sessions) and give them a short teaser, without spoiling the reveals: their hours, top model, and that a personality is waiting at the end. Then give the page path. For the cards look, tell them to scroll through, guess the hours before the reveal, tap the badges open, and send the duel code (the `CW1:` line the script printed) to friends. For the classic look, tell them to turn the sound on and tap through. Never paste their prompts into the chat.
 
 5. If `coverage.partial` is true in the JSON, tell them in one line: Claude Code deletes sessions older than 30 days by default, so the Claude Code part of their Wrapped starts on `coverage.codeFirstDay`. Adding `"cleanupPeriodDays": 400` to `~/.claude/settings.json` keeps a full year for next time. Don't change their settings for them unless they ask. If they also use the Claude app, a chat export fills in the rest of the year, because claude.ai keeps chat history.
 
-## What's in the story
+## What's in the cards page (default)
+
+Cover, first message, hours with a guess first, busiest day minute by minute (one row per session, numbered), messages per month and a day calendar, messages by hour and a weekday by hour grid, short messages sent on repeat, longest and shortest message (length only for the longest), top projects, the fails (failed actions, longest losing streak, sessions continued from a summary, hard resets, retries), a badge pack with rare badges behind fixed thresholds, models with model eras and a cache counter, the receipt, how Claude worked, Claude on its own (subagents in one minute, subagent hours, files, tests, builds, unattended time), Cowork (only with an export that has Cowork sessions), personality, the duel and a totals table (only with an export). Cards without data are left out and the progress bar follows the cards that are there.
+
+The duel works with pasted codes and with duel links (codes after the `#` in the page address, separated by commas). Codes are kept in the browser's local storage only. A code holds a first name and numbers, never prompts or project names.
+
+## What's in the classic story
 
 Cover, first prompt of the year (typed out), days active as twelve little calendars with the longest streak, a guess-the-hours quiz, hours with Claude, prompts and words (as a shelf of novels), top model reveal, top projects, the Claude app (chats, messages, artifacts, projects, files, longest chat; only with an export), Cowork (sessions, prompts, tool calls, active hours, top folders; only with an export that has Cowork sessions), most-played skills (Skill tool calls plus typed slash commands, plugin families grouped), Claude's toolbox, use-case "genres", languages, the Claude clock (peak hour and a time-of-day label), the biggest day, the receipts (please, thank you, "You're absolutely right", Esc presses), the API-price value of the year, a top-percent estimate, the Claude personality (12 types plus a four-letter code), and the share card.
 
@@ -55,7 +61,7 @@ Controls: tap the right side to go forward, the left side to go back, press and 
 ## Privacy
 
 - The scan reads `~/.claude/projects/**.jsonl`, `~/.claude/history.jsonl`, and `~/.claude/stats-cache.json` (or `CLAUDE_CONFIG_DIR` if set), plus the export file they point it at. Nothing leaves the machine.
-- The page shows the first prompt of the year, project folder names, and the title of their longest chat. The share card never shows prompt text, project names, or chat titles, so it's safe to post.
+- The page shows the first prompt of the year, project folder names, the short messages they sent most often, Cowork folder names and the title of their longest chat, so the page itself is for them. The duel code and the classic share card never show prompt text, project names, or chat titles, so they're safe to share.
 - Say so if they ask whether it's safe to share.
 
 ## Files
@@ -64,7 +70,9 @@ Controls: tap the right side to go forward, the left side to go back, press and 
 - `scripts/scan-worker.mjs`: parses Claude Code transcripts (models, tools, skills, slash commands, MCP, languages, use cases, receipts, active time). It also runs a first pass that lists line ids, so history copied into resumed or forked sessions is counted once.
 - `scripts/chat-export.mjs`: reads the claude.ai export (zip, folder, or `conversations.json`) into the same shape, and splits out Cowork sessions.
 - `scripts/common.mjs`: the scoring rules both readers share (genres, receipts, word counts).
-- `assets/template.html`: the story player, music engine, and share card. The data and the AIS logos are inlined into it, so the output is one self-contained HTML file.
+- `assets/template-cards.html`: the cards page and the duel. Only the data is inlined; it carries no logos. `DUEL_BASE_URL` at the top of its script sets where duel links point (empty means the page's own address).
+- `assets/template.html`: the classic story player, music engine, and share card. The data and the AIS logos are inlined into it, so the output is one self-contained HTML file.
+- `package.json`: makes `npx github:LIMO011111111/claude-wrapped` run `scripts/wrapped.mjs`. No dependencies.
 - `assets/ais-logo-on-*.png`: the AIS horizontal lockup for the "Presented by" footer. Never recolor it or add effects.
 
 ## Estimates

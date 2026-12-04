@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { GAP_CAP_MS, categorize, dayKey, inc, newAgg, scorePrompt, scoreReply } from './common.mjs';
+import { GAP_CAP_MS, categorize, dayKey, inc, newAgg, scorePrompt, scoreReply, scoreShape } from './common.mjs';
 
 // ---------- minimal zip reader (stored and deflate entries, zip64 sizes) ----------
 function readZip(file) {
@@ -107,6 +107,7 @@ export function scanChatExport(input, year) {
   // chat, but are counted in their own block, not in "chat".
   const cow = { sessions: 0, prompts: 0, toolCalls: 0, activeMin: 0, dayPrompts: {}, folders: {} };
   const chatDays = new Set();
+  const months = { chat: new Array(12).fill(0), cowork: new Array(12).fill(0) }; // prompts per month, cards template
 
   for (const conv of list) {
     if (!conv || typeof conv !== 'object') continue;
@@ -126,7 +127,9 @@ export function scanChatExport(input, year) {
     let tools = 0;
     const S = { start: msgs[0].ts, end: msgs.at(-1).ts, activeMs: 0, prompts: 0, msgs: 0, text: '', textPrompts: 0, days: new Set() };
     let last = 0;
+    const mins = new Set(); // minutes with a message, for the busiest-day timeline
     for (const { m, ts } of msgs) {
+      mins.add(Math.floor((ts - YEAR_START) / 60000));
       const d = new Date(ts), dk = dayKey(d);
       if (last && ts > last) { const add = Math.min(ts - last, GAP_CAP_MS); S.activeMs += add; day(dk).minutes += add / 60000; mark(ts - add, ts); }
       else mark(ts, ts);
@@ -153,8 +156,11 @@ export function scanChatExport(input, year) {
         if (isCow) cow.dayPrompts[dk] = (cow.dayPrompts[dk] || 0) + 1; else chat.prompts++;
         A.prompts++; S.prompts++; day(dk).prompts++;
         A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
+        A.punch[d.getDay() * 24 + d.getHours()]++;
+        months[isCow ? 'cowork' : 'chat'][d.getMonth()]++;
         inc(A.entrypoints, 'claude.ai');
         const words = scorePrompt(A, text);
+        scoreShape(A, text);
         if (S.textPrompts < 3) { S.text += ' ' + text.slice(0, 1500); S.textPrompts++; }
         if (!A.firstPrompt || ts < A.firstPrompt.ts) A.firstPrompt = { ts, text: text.replace(/\s+/g, ' ').slice(0, 160), project: 'the Claude app' };
         if (!A.longestPrompt || words > A.longestPrompt.words) A.longestPrompt = { ts, words };
@@ -181,6 +187,7 @@ export function scanChatExport(input, year) {
     A.sessions.push({
       project: CHAT_PROJECT, cwd: null, start: S.start, end: S.end, activeMin: Math.round(S.activeMs / 60000),
       prompts: S.prompts, msgs: S.msgs, tokens: 0, entry: 'claude.ai', cat: categorize(S.text), weekday: new Date(S.start).getDay(),
+      kind: isCow ? 'W' : 'H', mins: [...mins].sort((a, b) => a - b),
     });
   }
   const dayKeys = [...chatDays].sort();
@@ -198,5 +205,5 @@ export function scanChatExport(input, year) {
       topFolders: Object.entries(cow.folders).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, sessions]) => ({ name, sessions })),
     };
   }
-  return { agg: A, minuteMap, chat, cowork, seen };
+  return { agg: A, minuteMap, chat, cowork, seen, months };
 }

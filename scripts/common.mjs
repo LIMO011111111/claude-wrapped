@@ -53,7 +53,32 @@ export function newAgg() {
     linesWritten: 0, filesTouched: 0,
     entrypoints: {}, versions: {},
     firstPrompt: null, longestPrompt: null,
+    // cards template additions (04.12.2026)
+    punch: new Array(168).fill(0),   // prompts per weekday (0 = Sunday) x 24 hours, index weekday*24+hour
+    repeats: {},                     // short prompts (25 characters or fewer) -> how often they were sent
+    longestChars: 0, shortest: null, // extremes by length; the text of the longest is never kept
+    retries: 0, toolErrors: 0, toolResults: 0, errorStreak: 0, compactions: 0, hardResets: 0,
+    testRuns: 0, builds: 0, subagentMs: 0, maxActsPerPrompt: 0,
+    modelMonths: {},                 // 'YYYY-MM' -> model id -> output tokens
   };
+}
+
+export const REPEAT_MAX = 25;
+const RETRY = /\b(try again|retry|versuch(e|'?s| es)? (es )?(noch ?(ein)?mal|erneut)|nochmal versuchen|noch ?mal probieren)\b/;
+
+// Extremes and repeats for one human prompt (both readers). Slash commands are left out.
+export function scoreShape(A, prompt) {
+  const t = prompt.trim();
+  if (!t || t.startsWith('/')) return;
+  const n = [...t].length;
+  if (n > A.longestChars) A.longestChars = n;
+  if (!A.shortest || n < A.shortest.chars) A.shortest = { chars: n, count: 1, text: n <= 5 ? t : null };
+  else if (n === A.shortest.chars) A.shortest.count++;
+  if (n <= REPEAT_MAX) {
+    const k = t.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '');
+    if (k) A.repeats[k] = (A.repeats[k] || 0) + 1;
+  }
+  if (RETRY.test(t.toLowerCase())) A.retries++;
 }
 
 // Counts one human prompt into the aggregate: words, the receipts, questions, and ALL CAPS.

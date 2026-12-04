@@ -2,7 +2,7 @@
 // Claude Wrapped: reads your local Claude Code history and builds a
 // Wrapped-style story page. Everything stays on this computer.
 //
-//   node wrapped.mjs [--year 2026] [--name Alex] [--chat <claude.ai export .zip or folder>] [--out <dir>] [--no-open]
+//   node wrapped.mjs [--year 2026] [--name Alex] [--chat <claude.ai export .zip or folder>] [--out <dir>] [--template cards|classic] [--no-open]
 //
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,6 +24,9 @@ const CHAT = (v => (v && v !== true ? String(v) : null))(arg('chat', null));
 const OUT_DIR = path.resolve(String(arg('out', path.join(os.homedir(), 'claude-wrapped'))));
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const log = (...a) => process.stderr.write(a.join(' ') + '\n');
+// cards: one scrolling column of story cards (default). classic: the original tap-through story with music.
+const TEMPLATE = String(arg('template', 'cards'));
+if (!['cards', 'classic'].includes(TEMPLATE)) { log(`Unknown --template ${TEMPLATE}. Use cards or classic.`); process.exit(2); }
 
 // ---------- find transcripts ----------
 const projectsDir = path.join(CLAUDE_DIR, 'projects');
@@ -84,6 +87,7 @@ if (totalFiles) log(`  ${copiedLines.toLocaleString()} copied lines from resumed
 
 let doneFiles = 0, lastPct = 0;
 const wall = new Uint8Array(367 * 1440);
+const sessAt = new Uint16Array(wall.length), subAt = new Uint16Array(wall.length), promptAt = new Uint8Array(wall.length), fileHashes = new Set();
 const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new Promise((resolve, reject) => {
   const skip = {}; for (const f of b.files) if (skipByFile[f]) skip[f] = skipByFile[f];
   const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR, skip } });
@@ -92,16 +96,23 @@ const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new
       doneFiles++;
       const pct = Math.floor((doneFiles / totalFiles) * 10) * 10;
       if (pct > lastPct) { lastPct = pct; log(`  ${pct}%`); }
-    } else if (m.done) { for (let i = 0; i < wall.length; i++) wall[i] |= m.minuteMap[i]; resolve(m.done); }
+    } else if (m.done) {
+      for (let i = 0; i < wall.length; i++) { wall[i] |= m.minuteMap[i]; sessAt[i] += m.sessCount[i]; subAt[i] += m.subCount[i]; promptAt[i] |= m.promptMap[i]; }
+      for (const h of m.fileHashes) fileHashes.add(h);
+      resolve(m.done);
+    }
   });
   w.on('error', reject);
 })));
 if (totalFiles) log(`  scanned in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
 // ---------- merge ----------
+const MAX_KEYS = new Set(['longestChars', 'errorStreak', 'maxActsPerPrompt']);
 function mergeAgg(acc, p) {
   for (const [k, v] of Object.entries(p)) {
-    if (typeof v === 'number') acc[k] = (acc[k] || 0) + v;
+    if (MAX_KEYS.has(k)) acc[k] = Math.max(acc[k] || 0, v || 0);
+    else if (k === 'shortest') { if (v && (!acc[k] || v.chars < acc[k].chars)) acc[k] = { ...v }; else if (v && v.chars === acc[k].chars) acc[k].count += v.count; }
+    else if (typeof v === 'number') acc[k] = (acc[k] || 0) + v;
     else if (Array.isArray(v) && k === 'sessions') acc[k] = (acc[k] || []).concat(v);
     else if (Array.isArray(v)) acc[k] = (acc[k] || new Array(v.length).fill(0)).map((x, i) => x + v[i]);
     else if (k === 'firstPrompt') { if (v && (!acc[k] || v.ts < acc[k].ts)) acc[k] = v; }
@@ -117,6 +128,25 @@ function mergeAgg(acc, p) {
   return acc;
 }
 const A = parts.reduce(mergeAgg, {});
+if (fileHashes.size) A.filesTouched = fileHashes.size; // distinct across workers, not summed
+// Unattended: minutes in which Claude did something (a message or an action in a Claude Code session) while nobody
+// had typed a prompt in any Claude Code session for more than 10 minutes. A stretch keeps going across gaps under
+// 5 minutes. Measured on Claude Code only, before chats are merged in.
+const UNATTENDED_MIN = 10;
+let unattMin = 0, unattRun = null;
+{
+  const ev = new Uint8Array(wall.length);
+  for (const s of A.sessions || []) for (const m of s.mins || []) if (m >= 0 && m < ev.length) ev[m] = 1;
+  let lastPrompt = -1e9, runStart = -1, runLast = -1;
+  for (let i = 0; i < ev.length; i++) {
+    if (promptAt[i]) lastPrompt = i;
+    if (!ev[i] || i - lastPrompt <= UNATTENDED_MIN) continue;
+    unattMin++;
+    if (runStart < 0 || i - runLast >= 5 || lastPrompt > runLast) runStart = i;
+    runLast = i;
+    if (!unattRun || i - runStart + 1 > unattRun.minutes) unattRun = { minutes: i - runStart + 1, startMin: runStart };
+  }
+}
 A.hours ||= new Array(24).fill(0); A.weekdays ||= new Array(7).fill(0);
 A.prompts ||= 0; A.sessions ||= []; A.days ||= {}; A.models ||= {};
 
@@ -140,6 +170,7 @@ try {
     const dd = (A.days[k] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0, history: true });
     dd.prompts++; A.prompts++; extraPrompts++;
     A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
+    (A.punch ||= new Array(168).fill(0))[d.getDay() * 24 + d.getHours()]++;
     if (!A.firstPrompt || d.getTime() < A.firstPrompt.ts) A.firstPrompt = { ts: d.getTime(), text: t.replace(/\s+/g, ' ').slice(0, 160), project: o.project ? path.basename(o.project) : null };
   }
 } catch {}
@@ -155,6 +186,11 @@ try {
 for (const k of Object.keys(A.days)) if (!transcriptDays.has(k)) extraDays++;
 // Claude Code coverage, before chats fill in the rest of the year.
 const codeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
+
+// Claude Code prompts per month, taken before the chat export is merged in.
+const monthsCode = new Array(12).fill(0);
+for (const [k, v] of Object.entries(A.days)) if (k.startsWith(String(YEAR))) monthsCode[Number(k.slice(5, 7)) - 1] += v.prompts || 0;
+let monthsChat = new Array(12).fill(0), monthsCowork = new Array(12).fill(0);
 
 // ---------- claude.ai chat export (optional) ----------
 let chat = null, cowork = null;
@@ -177,6 +213,7 @@ if (CHAT) {
     mergeAgg(A, r.agg);
     for (let i = 0; i < wall.length; i++) wall[i] |= r.minuteMap[i];
     chat = r.chat.conversations ? r.chat : null; cowork = r.cowork; // a Cowork-only export has no chat block
+    monthsChat = r.months.chat; monthsCowork = r.months.cowork;
     log(`  chat export: ${r.chat.conversations.toLocaleString()} chats${cowork ? ` and ${cowork.sessions.toLocaleString()} Cowork sessions` : ''} from ${YEAR} read in ${((Date.now() - t1) / 1000).toFixed(1)}s`);
   } catch (e) {
     log(`\nCouldn't read the chat export: ${e.message}`);
@@ -377,6 +414,42 @@ for (const src of skillSources) for (const [n, c] of Object.entries(src)) {
   if (f) { (skillParts[f] ||= {}); skillParts[f][n] = (skillParts[f][n] || 0) + c; }
 }
 
+// ---------- cards template additions (04.12.2026) ----------
+// Everything here is counts and minute positions. Times are local wall-clock, written as "YYYY-MM-DDTHH:MM".
+const at = i => { const d = new Date(Y0 + i * 60000); return `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const peakOf = arr => { let best = 0, idx = -1; for (let i = 0; i < arr.length; i++) if (arr[i] > best) { best = arr[i]; idx = i; } return best ? { count: best, at: at(idx) } : null; };
+const hoursByMonth = new Array(12).fill(0);
+for (const [k, v] of Object.entries(wallByDay)) if (k.startsWith(String(YEAR))) hoursByMonth[Number(k.slice(5, 7)) - 1] += v;
+const dayHours = Object.entries(wallByDay).map(([k, v]) => [k, v / 60]).sort((a, b) => b[1] - a[1]);
+// busiest day, minute by minute: one row per session, runs of active minutes, gaps under 5 minutes closed
+let dayTimeline = null;
+if (biggest) {
+  const [y, mo, dd] = biggest.split('-').map(Number);
+  const off = Math.round((new Date(y, mo - 1, dd).getTime() - Y0) / 60000);
+  const rows = [];
+  for (const s of A.sessions) {
+    const mins = (s.mins || []).filter(m => m >= off && m < off + 1440).map(m => m - off);
+    if (!mins.length) continue;
+    const runs = [];
+    for (const m of mins) { const r = runs.at(-1); if (r && m - (r[0] + r[1] - 1) < 5) r[1] = m - r[0] + 1; else runs.push([m, 1]); }
+    rows.push({ kind: s.kind || 'C', runs });
+  }
+  rows.sort((a, b) => a.runs[0][0] - b.runs[0][0]);
+  dayTimeline = { date: biggest, actions: A.days[biggest].actions || 0, rows: rows.slice(0, 60), more: Math.max(0, rows.length - 60) };
+}
+for (const s of A.sessions) delete s.mins;
+// model eras: the model that wrote the most output tokens, month by month (Claude Code only)
+const modelEras = Object.keys(A.modelMonths || {}).filter(k => k.startsWith(String(YEAR))).sort().map(ym => {
+  const by = {};
+  for (const [id, out] of Object.entries(A.modelMonths[ym])) { const n = prettyModel(id).name; by[n] = (by[n] || 0) + out; }
+  const tot = Object.values(by).reduce((a, b) => a + b, 0);
+  const [name, out] = Object.entries(by).sort((a, b) => b[1] - a[1])[0] || [null, 0];
+  return tot && name ? { month: ym, model: name, share: Math.round(out / tot * 100) } : null;
+}).filter(Boolean);
+const shortest = A.shortest || null;
+const hrsArr = A.hours || [];
+const nightShare = Math.round([23, 0, 1, 2, 3, 4].reduce((a, h) => a + (hrsArr[h] || 0), 0) / (hrsArr.reduce((a, b) => a + b, 0) || 1) * 100);
+
 const data = {
   version: 1, year: YEAR, name, generatedAt: new Date().toISOString(),
   coverage: { firstDay, lastDay: activeDayKeys.at(-1) || null, codeFirstDay, partial: coverageGap > 20, fromHistoryDays: extraDays, files: totalFiles, chat: !!chat },
@@ -409,6 +482,23 @@ const data = {
   },
   firstPrompt: A.firstPrompt ? { date: dayKey(new Date(A.firstPrompt.ts)), text: A.firstPrompt.text, project: A.firstPrompt.project } : null,
   entrypoints: A.entrypoints || {},
+  // cards template additions
+  months: { code: monthsCode, cowork: monthsCowork, chat: monthsChat, hours: hoursByMonth.map(m => Math.round(m / 6) / 10) },
+  punch: A.punch || new Array(168).fill(0), // prompts per weekday (0 = Sunday) times 24 + hour
+  days: { longest: dayHours[0] ? { date: dayHours[0][0], hours: Math.round(dayHours[0][1] * 10) / 10 } : null, over8h: dayHours.filter(d => d[1] > 8).length },
+  parallel: { sessions: peakOf(sessAt), subagents: peakOf(subAt) },
+  dayTimeline,
+  modelEras,
+  repeats: Object.entries(A.repeats || {}).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([text, count]) => ({ text, count })),
+  extremes: { longestChars: A.longestChars || 0, shortestChars: shortest?.chars || 0, shortestCount: shortest?.count || 0, shortestText: shortest?.text || null },
+  autonomy: {
+    subagentHours: Math.round((A.subagentMs || 0) / 36e5), filesWritten: A.filesTouched || 0, testRuns: A.testRuns || 0, builds: A.builds || 0,
+    maxActionsPerPrompt: A.maxActsPerPrompt || 0, unattendedHours: Math.round(unattMin / 6) / 10,
+    longestUnattended: unattRun ? { minutes: unattRun.minutes, start: at(unattRun.startMin) } : null,
+  },
+  failures: { toolErrors: A.toolErrors || 0, toolResults: A.toolResults || 0, longestErrorStreak: A.errorStreak || 0, compactions: A.compactions || 0, hardResets: A.hardResets || 0, retries: A.retries || 0 },
+  nightShare,
+  bashCommands: (A.tools || {}).Bash || 0,
   personality: { key: persona.key, name: persona.name, tagline: persona.tagline, desc: persona.desc, colors: persona.colors, runnerUp: runnerUp.name,
     code, legend: code.split('').map(c => ({ letter: c, word: codeLegend[c][0], line: codeLegend[c][1] })),
     traits: [
@@ -436,12 +526,19 @@ const data = {
 fs.mkdirSync(OUT_DIR, { recursive: true });
 const jsonPath = path.join(OUT_DIR, `claude-wrapped-${YEAR}.json`);
 fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2));
-const tpl = fs.readFileSync(path.join(SKILL, 'assets', 'template.html'), 'utf8');
-const b64 = f => fs.readFileSync(path.join(SKILL, 'assets', f)).toString('base64');
-const html = tpl
-  .replace('/*__WRAPPED_DATA__*/null', JSON.stringify(data).replace(/</g, '\\u003c'))
-  .replaceAll('__AIS_LOGO_DARK__', 'data:image/png;base64,' + b64('ais-logo-on-dark.png'))
-  .replaceAll('__AIS_LOGO_LIGHT__', 'data:image/png;base64,' + b64('ais-logo-on-light.png'));
+const inline = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+let html;
+if (TEMPLATE === 'cards') {
+  // The cards page carries no logos; only the data is inlined.
+  html = fs.readFileSync(path.join(SKILL, 'assets', 'template-cards.html'), 'utf8').replace('/*__WRAPPED_DATA__*/null', () => inline);
+} else {
+  const tpl = fs.readFileSync(path.join(SKILL, 'assets', 'template.html'), 'utf8');
+  const b64 = f => fs.readFileSync(path.join(SKILL, 'assets', f)).toString('base64');
+  html = tpl
+    .replace('/*__WRAPPED_DATA__*/null', JSON.stringify(data).replace(/</g, '\\u003c'))
+    .replaceAll('__AIS_LOGO_DARK__', 'data:image/png;base64,' + b64('ais-logo-on-dark.png'))
+    .replaceAll('__AIS_LOGO_LIGHT__', 'data:image/png;base64,' + b64('ais-logo-on-light.png'));
+}
 const htmlPath = path.join(OUT_DIR, `claude-wrapped-${YEAR}.html`);
 fs.writeFileSync(htmlPath, html);
 

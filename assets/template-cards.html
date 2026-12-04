@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Claude Wrapped</title>
+<!-- Fonts only. No data leaves this page; without a connection the fallback fonts are used. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,500..800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* One column of tall story cards on a dark stage. Each card is a flat two-colour poster; the number is the picture. */
+:root {
+  color-scheme: dark;
+  --stage: #110e16; --stage-fg: #efe9f4; --stage-dim: #9b91a6;
+  --cobalt: #2438e8; --butter: #ffe27a; --tomato: #ff5a36; --plum: #2a0a2e; --mint: #9be8c4;
+  --forest: #0d3b2e; --rose: #ff9ecf; --oxblood: #4a0d1f; --paper: #f6efe2; --ink: #17131c;
+  --display: "Bricolage Grotesque", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+@property --ax { syntax: '<percentage>'; inherits: true; initial-value: 72%; }
+@property --ay { syntax: '<percentage>'; inherits: true; initial-value: 8%; }
+html { scroll-snap-type: y proximity; scroll-padding-top: calc(env(safe-area-inset-top, 0px) + 30px); transition: --ax .5s ease-out, --ay .5s ease-out; }
+body {
+  margin: 0; color: var(--stage-fg); font-family: var(--body); font-size: 16px; line-height: 1.45;
+  padding: 46px max(16px, env(safe-area-inset-right, 0px)) 72px max(16px, env(safe-area-inset-left, 0px));
+  background:
+    radial-gradient(62vmax 62vmax at var(--ax) var(--ay), color-mix(in srgb, var(--aura, #2438e8) 58%, transparent), transparent 64%),
+    radial-gradient(48vmax 48vmax at calc(100% - var(--ax)) calc(100% - var(--ay)), color-mix(in srgb, var(--tomato) 26%, transparent), transparent 62%),
+    var(--stage);
+  background-attachment: fixed;
+}
+.reel { max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+.card {
+  background: var(--bg); color: var(--fg); border-radius: 30px; padding: 36px 26px 34px;
+  display: flex; flex-direction: column; gap: 18px; justify-content: center;
+  min-width: 0; min-height: min(760px, 80svh); overflow: hidden; position: relative; scroll-snap-align: start;
+}
+.card > * { position: relative; z-index: 1; }
+.card::before { content: ""; position: absolute; z-index: 0; pointer-events: none; background: var(--soft); }
+.card:nth-of-type(3n+1)::before { width: 78%; aspect-ratio: 1; border-radius: 50%; right: -26%; top: -16%; }
+.card:nth-of-type(3n+2)::before { width: 74%; aspect-ratio: 1; left: -24%; bottom: -18%; clip-path: polygon(50% 0, 61% 18%, 81% 9%, 80% 31%, 100% 38%, 86% 55%, 98% 74%, 76% 76%, 71% 98%, 52% 86%, 34% 100%, 28% 78%, 6% 78%, 16% 58%, 0 42%, 20% 33%, 16% 11%, 38% 18%); }
+.card:nth-of-type(3n)::before { inset: auto -12% -8% -12%; height: 36%; background: repeating-linear-gradient(115deg, var(--soft) 0 14px, transparent 14px 34px); }
+.c-cobalt { --bg: var(--cobalt); --fg: var(--paper); --hi: var(--butter); --soft: rgba(246,239,226,.22); }
+.c-butter { --bg: var(--butter); --fg: var(--ink); --hi: var(--cobalt); --soft: rgba(23,19,28,.16); }
+.c-tomato { --bg: var(--tomato); --fg: var(--plum); --hi: var(--paper); --soft: rgba(42,10,46,.2); }
+.c-mint   { --bg: var(--mint); --fg: var(--forest); --hi: var(--cobalt); --soft: rgba(13,59,46,.18); }
+.c-rose   { --bg: var(--rose); --fg: var(--oxblood); --hi: var(--cobalt); --soft: rgba(74,13,31,.18); }
+.c-plum   { --bg: var(--plum); --fg: var(--rose); --hi: var(--butter); --soft: rgba(255,158,207,.2); }
+.c-forest { --bg: var(--forest); --fg: var(--mint); --hi: var(--butter); --soft: rgba(155,232,196,.2); }
+.c-paper  { --bg: var(--paper); --fg: var(--ink); --hi: var(--tomato); --soft: rgba(23,19,28,.14); }
+.c-ink    { --bg: #0c0a10; --fg: var(--paper); --hi: var(--mint); --soft: rgba(246,239,226,.16); }
+
+.kicker { font-family: var(--mono); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0; opacity: .85; }
+h1, h2 { font-family: var(--display); font-weight: 800; margin: 0; text-wrap: balance; letter-spacing: -.02em; }
+h1, h2, .big, .type, ol.rank .t, dl.facts dd, .trio b { font-stretch: 80%; }
+h1 { font-size: clamp(58px, 19vw, 100px); text-transform: uppercase; line-height: .86; overflow-wrap: anywhere; }
+h2 { font-size: clamp(36px, 10.6vw, 52px); line-height: .94; }
+.hi { color: var(--hi); }
+p { margin: 0; max-width: 46ch; }
+.lede { font-size: 17px; font-weight: 500; }
+.big { font-family: var(--display); font-weight: 800; font-size: clamp(64px, 20vw, 118px); line-height: .86; letter-spacing: -.04em; color: var(--hi); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.big small { display: block; font-family: var(--body); font-stretch: 100%; font-size: 16px; font-weight: 600; letter-spacing: 0; line-height: 1.3; color: var(--fg); margin-top: 10px; }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border-top: 2px solid var(--soft); padding-top: 16px; }
+.trio div { min-width: 0; }
+.trio b { display: block; font-family: var(--display); font-weight: 700; font-size: clamp(22px, 6.4vw, 30px); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.trio span { font-size: 13px; line-height: 1.25; display: block; }
+
+.chart { display: flex; flex-direction: column; gap: 6px; }
+.chart-label { font-family: var(--mono); font-size: 12px; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; align-items: end; height: 120px; border-bottom: 2px solid var(--fg); }
+.bars i { display: block; background: var(--fg); border-radius: 3px 3px 0 0; min-height: 2px; }
+.bars i.peak { background: var(--hi); }
+.bars.stack > div { display: flex; flex-direction: column-reverse; height: 100%; min-width: 0; }
+.bars.stack > div i { border-radius: 0; min-height: 0; flex: none; }
+.bars.stack > div i:last-child { border-radius: 3px 3px 0 0; }
+.axis { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; font-family: var(--mono); font-size: 11px; text-align: center; }
+.axis span { white-space: nowrap; overflow: visible; }
+
+.heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); grid-auto-columns: minmax(0, 1fr); gap: 3px; }
+.heat i { display: block; aspect-ratio: 1; border-radius: 3px; background: var(--fg); }
+.heat i.x { background: transparent; }
+.heat i.l0 { background: var(--soft); }
+.heat i.l1 { opacity: .35; } .heat i.l2 { opacity: .6; } .heat i.l3 { opacity: .82; }
+.heat i.l5 { background: var(--hi); }
+.legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.legend.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.legend div { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-weight: 600; }
+.legend i { width: 14px; height: 14px; border-radius: 4px; }
+.legend span { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+@media (max-width: 440px) { .legend.three { grid-template-columns: minmax(0, 1fr); } .heat { gap: 2px; } }
+
+.term { background: var(--fg); color: var(--bg); border-radius: 14px; padding: 14px 16px 18px; font-family: var(--mono); font-size: 15px; line-height: 1.5; }
+.term p { max-width: none; overflow-wrap: anywhere; }
+.term .dots { display: flex; gap: 6px; margin-bottom: 12px; }
+.term .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); opacity: .45; }
+.codes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; border-top: 2px solid var(--soft); padding-top: 14px; }
+.codes b { display: block; font-family: var(--display); font-weight: 800; font-size: clamp(30px, 9vw, 42px); line-height: 1; color: var(--hi); }
+.codes span { font-size: 12.5px; line-height: 1.25; display: block; margin-top: 4px; overflow-wrap: anywhere; }
+
+ol.rank { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+ol.rank li { display: grid; grid-template-columns: 1.6em minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+ol.rank .n { font-family: var(--mono); font-size: 13px; opacity: .8; }
+ol.rank .t { font-family: var(--display); font-weight: 700; font-size: clamp(20px, 5.6vw, 26px); line-height: 1.1; letter-spacing: -.01em; overflow-wrap: anywhere; }
+ol.rank .v { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+ol.rank .meter { grid-column: 2 / 4; height: 6px; background: var(--soft); border-radius: 3px; margin-top: 6px; }
+ol.rank .meter i { display: block; height: 100%; background: var(--hi); border-radius: 3px; }
+ol.rank .t.q::before { content: "\201C"; } ol.rank .t.q::after { content: "\201D"; }
+
+.split { display: flex; height: 44px; border-radius: 10px; overflow: hidden; }
+.split i { display: block; }
+dl.facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; }
+dl.facts div { min-width: 0; border-top: 2px solid var(--soft); padding-top: 10px; }
+dl.facts dt { font-size: 13px; line-height: 1.3; }
+dl.facts dd { margin: 0 0 2px; font-family: var(--display); font-weight: 800; font-size: clamp(28px, 8vw, 38px); letter-spacing: -.02em; line-height: 1; color: var(--hi); font-variant-numeric: tabular-nums; }
+.type { font-family: var(--display); font-weight: 800; font-size: clamp(44px, 14vw, 72px); line-height: .92; letter-spacing: -.03em; color: var(--hi); text-wrap: balance; overflow-wrap: anywhere; }
+.wrap-table { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 9px 0 9px 12px; border-bottom: 1px solid var(--soft); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+thead th { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 400; }
+tfoot td { font-family: var(--display); font-weight: 800; font-size: 20px; border-bottom: 0; color: var(--hi); }
+.note { font-size: 13px; line-height: 1.5; color: var(--stage-dim); max-width: 62ch; padding: 6px 4px 0; }
+.note b { color: var(--stage-fg); font-weight: 600; }
+.note a { color: var(--stage-fg); }
+
+.prog { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; gap: 4px; pointer-events: none;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(var(--stage) 30%, transparent); }
+.prog i { flex: 1; height: 3px; border-radius: 2px; background: var(--stage-fg); opacity: .22; }
+.prog i.on { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .card::before { animation: drift 18s ease-in-out infinite alternate; }
+  .card.in .big, .card.in .type { animation: pop .65s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .guess h2, .guess .big, .guess .big ~ * { transition: filter .5s; }
+  .tc.rare:not(.shut)::before { animation: foil 2.6s linear infinite; }
+}
+@keyframes drift { to { transform: translate(3%, -3%) rotate(9deg); } }
+@keyframes pop { from { transform: scale(.84); } }
+@keyframes foil { to { background-position: -160% 0; } }
+
+.btn { font: 600 15px/1 var(--body); background: var(--hi); color: var(--bg); border: 0; border-radius: 999px; padding: 12px 18px; cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
+.btn:focus-visible, .tc:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid var(--hi); outline-offset: 3px; }
+.quizrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.msg { font-family: var(--mono); font-size: 12.5px; min-height: 1.4em; overflow-wrap: anywhere; }
+.guess h2, .guess .big, .guess .big ~ * { filter: blur(15px); pointer-events: none; user-select: none; }
+
+.receipt { background: var(--paper); color: var(--ink); font-family: var(--mono); font-size: 13.5px; line-height: 1.55; padding: 22px 18px 30px; transform: rotate(-1.4deg);
+  -webkit-mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%; mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% / 14px 100%; }
+.receipt h3 { margin: 0 0 8px; text-align: center; font-size: 14px; letter-spacing: .12em; font-weight: 600; }
+.receipt .row { display: flex; justify-content: space-between; gap: 12px; }
+.receipt .row span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.receipt hr { border: 0; border-top: 1px dashed var(--ink); margin: 10px 0; opacity: .55; }
+.receipt .tot { font-weight: 600; font-size: 17px; }
+.receipt .c { text-align: center; max-width: none; letter-spacing: .08em; font-size: 12px; }
+
+.pack { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pack-gap { margin-top: 8px; }
+.tc { font: inherit; text-align: left; border: 0; cursor: pointer; min-height: 128px; border-radius: 16px; padding: 12px 12px 14px; background: var(--fg); color: var(--bg); display: flex; flex-direction: column; justify-content: space-between; gap: 6px; position: relative; overflow: hidden; min-width: 0; }
+.tc .k { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; }
+.tc b { font-family: var(--display); font-weight: 800; font-stretch: 80%; font-size: clamp(30px, 9vw, 42px); line-height: .92; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.tc .d { font-size: 12.5px; line-height: 1.25; }
+.tc.shut > * { visibility: hidden; }
+.tc.shut { background: repeating-linear-gradient(135deg, var(--fg) 0 9px, var(--hi) 9px 18px); }
+.tc.shut::after { content: "TAP"; position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); background: var(--bg); color: var(--fg); font: 600 12px var(--mono); letter-spacing: .2em; padding: 7px 12px 7px 14px; border-radius: 999px; }
+.tc.rare { background: conic-gradient(from 200deg at 72% 24%, var(--butter), var(--rose), var(--mint), #8fa0ff, var(--butter)); color: var(--ink); box-shadow: 0 0 0 2px var(--butter), 0 12px 32px -10px var(--rose); }
+.tc.rare::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 32%, rgba(255,255,255,.6) 46%, transparent 60%); background-size: 260% 100%; background-position: 100% 0; }
+.tc.rare.shut { background: repeating-linear-gradient(135deg, var(--butter) 0 9px, var(--rose) 9px 18px); }
+.tc.locked { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); box-shadow: inset 0 0 0 2px var(--soft); }
+.tc.locked b { opacity: .8; }
+.tc.locked.shut { background: repeating-linear-gradient(135deg, var(--soft) 0 9px, transparent 9px 18px); }
+.tc .stamp { position: absolute; top: 10px; right: 10px; font: 600 10px/1 var(--mono); letter-spacing: .12em; padding: 4px 7px; border-radius: 999px; background: var(--ink); color: var(--butter); }
+.tc.locked .stamp { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--fg); }
+.tc .meter { display: block; height: 5px; border-radius: 3px; background: var(--soft); overflow: hidden; }
+.tc .meter i { display: block; height: 100%; background: var(--hi); }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tl-key { display: inline-flex; gap: 10px; align-items: center; }
+.tl-key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: -5px; }
+.tl { display: flex; flex-direction: column; gap: 3px; }
+.tl-row { display: grid; grid-template-columns: 1.8em minmax(0, 1fr); gap: 6px; align-items: center; font: 600 10px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.tl-row b { font-weight: 600; text-align: right; opacity: .7; }
+.tl-track { position: relative; height: 7px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--soft) 0 1px, transparent 1px 12.5%), color-mix(in srgb, var(--fg) 5%, transparent); }
+.tl-track i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 2px; }
+.tl-key .C, .tl-row.C i { background: var(--hi); }
+.tl-key .W, .tl-row.W i { background: var(--tomato); }
+.tl-key .H, .tl-row.H i { background: var(--butter); }
+.tl-row.W b, .tl-row.H b { opacity: 1; }
+.tl-par { margin-left: 24px; height: 44px; border-bottom: 2px solid var(--fg); background: repeating-linear-gradient(90deg, var(--soft) 0 1px, transparent 1px 12.5%); }
+.tl-par svg { display: block; width: 100%; height: 100%; }
+.tl-par path { fill: var(--hi); }
+.tl-axis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin-left: 24px; font: 11px var(--mono); }
+
+.ticker { font-family: var(--display); font-weight: 800; font-stretch: 80%; font-size: clamp(30px, 9.2vw, 50px); line-height: 1; letter-spacing: -.02em; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ticker small { display: block; font-family: var(--body); font-stretch: 100%; font-size: 15px; font-weight: 600; letter-spacing: 0; line-height: 1.3; color: var(--fg); margin-top: 8px; white-space: normal; }
+
+.punch { display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr)); gap: 2px; font: 600 10px/1 var(--mono); align-items: center; }
+.punch b { font-weight: 600; opacity: .8; }
+.punch i { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--soft); position: relative; }
+.punch i span { position: absolute; inset: 0; border-radius: 2px; background: var(--hi); }
+.punch-axis { display: grid; grid-template-columns: 2.6em repeat(4, minmax(0, 1fr)); gap: 2px; font: 11px var(--mono); }
+.eras { display: flex; height: 34px; border-radius: 10px; overflow: hidden; }
+.eras i { flex: 1; display: grid; place-items: center; font: 600 11px var(--mono); font-style: normal; min-width: 0; }
+.eras-key { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; font-weight: 600; }
+.eras-key span { display: inline-flex; gap: 6px; align-items: center; }
+.eras-key i { width: 12px; height: 12px; border-radius: 3px; }
+
+.duel-score { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 10px; }
+.duel-score div { border-top: 2px solid var(--soft); padding-top: 8px; min-width: 0; }
+.duel-score b { display: block; font-family: var(--display); font-weight: 800; font-stretch: 80%; font-size: 38px; line-height: 1; color: var(--hi); }
+.duel-score span { font-size: 13px; overflow-wrap: anywhere; }
+.duel-cats { display: flex; flex-direction: column; gap: 14px; }
+.duel-cat { display: flex; flex-direction: column; gap: 5px; }
+.duel-cat h3 { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; margin: 0; font-weight: 400; opacity: .85; }
+.duel-row { display: grid; grid-template-columns: 5.2em minmax(0, 1fr) 5.6em; gap: 8px; align-items: center; font-size: 13px; }
+.duel-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.duel-row .br { height: 10px; background: var(--soft); border-radius: 5px; overflow: hidden; }
+.duel-row .br i { display: block; height: 100%; border-radius: 5px; background: var(--fg); }
+.duel-row.win .br i { background: var(--hi); }
+.duel-row.win .nm { color: var(--hi); font-weight: 600; }
+.duel-row .vl { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.duel-form { display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--soft); padding-top: 14px; }
+.duel-form textarea, .mycode { font: 13px/1.4 var(--mono); background: transparent; color: var(--fg); border: 2px solid var(--soft); border-radius: 12px; padding: 10px; width: 100%; }
+.duel-form textarea { min-height: 66px; resize: vertical; }
+.mycode { overflow-wrap: anywhere; word-break: break-all; user-select: all; max-width: none; }
+.board { display: flex; flex-direction: column; gap: 8px; border-top: 2px solid var(--soft); padding-top: 14px; }
+.twin { font-family: var(--display); font-weight: 800; font-stretch: 80%; font-size: clamp(26px, 7.4vw, 34px); line-height: 1.02; letter-spacing: -.01em; color: var(--hi); text-wrap: balance; }
+</style>
+</head>
+<body>
+<main class="reel" id="reel"></main>
+
+<script>
+/* Claude Wrapped, cards template. Every number on this page comes from the JSON the script wrote on your own computer.
+   Duel codes are the only thing meant to be shared; anything read from a code is untrusted and set with textContent. */
+var DUEL_BASE_URL = ''; /* where duel links point. Empty: this file's own address. Set it to a hosted duel page later. */
+var D = /*__WRAPPED_DATA__*/null;
+(function () {
+  'use strict';
+  var reel = document.getElementById('reel');
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var NUMW = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+  /* ---------- small helpers ---------- */
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+  function add(parent) { for (var i = 1; i < arguments.length; i++) if (arguments[i]) parent.appendChild(arguments[i]); return parent; }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function fmt(v) { return Math.round(num(v)).toLocaleString('en-US'); }
+  function fmt1(v) { var n = num(v); return n >= 100 ? fmt(n) : (Math.round(n * 10) / 10).toLocaleString('en-US'); }
+  function compact(v) {
+    var n = num(v);
+    if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + ' B';
+    if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + ' M';
+    if (n >= 1e4) return Math.round(n / 1e3) + 'k';
+    return fmt(n);
+  }
+  function plural(n, one, many) { return fmt(n) + ' ' + (Math.round(n) === 1 ? one : (many || one + 's')); }
+  function pd(n) { return (n < 10 ? '0' : '') + n; }
+  function parseDay(s) { var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(s || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; }
+  function dShort(s) { var d = parseDay(s); return d ? d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3) : ''; }
+  function dLong(s) { var d = parseDay(s); return d ? d.getDate() + ' ' + MONTHS[d.getMonth()] : ''; }
+  function dFull(s) { var d = parseDay(s); return d ? d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() : ''; }
+  function tOf(s) { var m = /T(\d\d:\d\d)/.exec(String(s || '')); return m ? m[1] : ''; }
+  function card(color, key) { var s = el('section', 'card c-' + color); s.setAttribute('data-card', key); reel.appendChild(s); return s; }
+  function kicker(t) { return el('p', 'kicker', t); }
+  function h2(a, hi) { var h = el('h2', '', a); if (hi) { h.appendChild(document.createTextNode(' ')); h.appendChild(el('span', 'hi', hi)); } return h; }
+  function para(t, cls) { return el('p', cls || '', t); }
+  function big(v, small) { var b = el('div', 'big', v); if (small) b.appendChild(el('small', '', small)); return b; }
+  function facts(list) {
+    var dl = el('dl', 'facts'), n = 0;
+    list.forEach(function (f) { if (!f || f[0] == null) return; var d = el('div'); d.appendChild(el('dd', '', f[0])); d.appendChild(el('dt', '', f[1])); dl.appendChild(d); n++; });
+    return n ? dl : null;
+  }
+  function trio(list) {
+    var t = el('div', 'trio'), n = 0;
+    list.forEach(function (f) { if (!f || f[0] == null) return; var d = el('div'); d.appendChild(el('b', '', f[0])); d.appendChild(el('span', '', f[1])); t.appendChild(d); n++; });
+    return n ? t : null;
+  }
+  function rank(items, quote) {
+    var ol = el('ol', 'rank'), top = Math.max.apply(null, items.map(function (x) { return x.m || 0; })) || 1;
+    items.forEach(function (x, i) {
+      var li = el('li'); add(li, el('span', 'n', String(i + 1)), el('span', 't' + (quote ? ' q' : ''), x.t), el('span', 'v', x.v));
+      if (x.m != null) { var mt = el('span', 'meter'), f = el('i'); f.style.width = (x.m / top * 100).toFixed(1) + '%'; mt.appendChild(f); li.appendChild(mt); }
+      ol.appendChild(li);
+    });
+    return ol;
+  }
+  function chartLabel(a, b) { var c = el('div', 'chart-label'); add(c, el('span', '', a), b ? el('span', '', b) : null); return c; }
+  function barChart(values, labels, aria) {
+    var box = el('div', 'bars'), max = Math.max.apply(null, values) || 1;
+    box.setAttribute('role', 'img'); box.setAttribute('aria-label', aria);
+    values.forEach(function (v) { var i = el('i', v === max ? 'peak' : ''); i.style.height = Math.max(1.5, v / max * 100).toFixed(1) + '%'; i.title = fmt(v); box.appendChild(i); });
+    var ax = el('div', 'axis'); ax.setAttribute('aria-hidden', 'true');
+    labels.forEach(function (l) { ax.appendChild(el('span', '', l)); });
+    return [box, ax];
+  }
+  function sum(a) { return (a || []).reduce(function (t, v) { return t + num(v); }, 0); }
+  function arr(a, n) { var out = []; for (var i = 0; i < n; i++) out.push(num(a && a[i])); return out; }
+
+  if (!D || typeof D !== 'object') {
+    var c0 = card('cobalt', 'empty');
+    add(c0, kicker('Claude Wrapped'), h2('No data in this page', 'yet.'), para('This is the empty template. Run the claude-wrapped script on your computer and open the page it writes.', 'lede'));
+    return;
+  }
+  var T = D.totals || {}, chat = D.chat || null, cow = D.cowork || null, A = D.autonomy || {}, F = D.failures || {}, R = D.receipts || {};
+  var actionsAll = num(T.toolCalls) + num(chat && chat.toolCalls) + num(cow && cow.toolCalls);
+  var promptsChat = num(chat && chat.prompts), promptsCow = num(cow && cow.prompts), promptsCode = Math.max(0, num(T.prompts) - promptsChat - promptsCow);
+  var sources = ['Claude Code'].concat(cow ? ['Cowork'] : [], chat ? ['chat'] : []);
+  var sourceText = sources.length === 1 ? sources[0] : sources.slice(0, -1).join(', ') + ' and ' + sources[sources.length - 1];
+  var cov = D.coverage || {};
+
+  /* ---------- cover ---------- */
+  (function () {
+    var c = card('cobalt', 'cover');
+    var range = cov.firstDay && cov.lastDay ? dShort(cov.firstDay) + ' to ' + dShort(cov.lastDay) + ' ' + D.year : 'Your year ' + D.year;
+    var h = el('h1', '', (D.name ? D.name + "'s " : 'Your ') + 'Claude '); h.appendChild(el('span', 'hi', 'Wrapped'));
+    add(c, kicker(range), h, para(sourceText + ', counted from the files on this computer.', 'lede'));
+    if (actionsAll > 0) c.appendChild(big(fmt(actionsAll), 'actions Claude took for you this year'));
+    else c.appendChild(big(fmt(T.prompts), 'messages you typed this year'));
+    add(c, trio([T.sessions ? [fmt(T.sessions), 'sessions'] : null, T.prompts ? [fmt(T.prompts), 'messages you typed'] : null, T.activeDays ? [fmt(T.activeDays), 'active days'] : null]));
+  })();
+
+  /* ---------- first prompt ---------- */
+  if (D.firstPrompt && D.firstPrompt.text) (function () {
+    var c = card('paper', 'first');
+    var term = el('div', 'term'), dots = el('span', 'dots'); dots.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < 3; i++) dots.appendChild(el('i'));
+    add(term, dots, el('p', '', '> ' + D.firstPrompt.text));
+    add(c, kicker('Where it started'), h2(dLong(D.firstPrompt.date) + '. Your first message', 'of the year.'), term);
+    var more = num(T.prompts) - 1, sub = D.parallel && D.parallel.subagents;
+    if (more > 0) c.appendChild(para(fmt(more) + ' messages later' + (sub && sub.count > 1 ? ', you had as many as ' + fmt(sub.count) + ' helper agents working in the same minute.' : ', here is how the year went.'), 'lede'));
+  })();
+
+  /* ---------- hours, with a guess first ---------- */
+  if (num(T.activeHours) > 0) (function () {
+    var H = num(T.activeHours), c = card('mint', 'hours');
+    function nice(x) { if (x < 10) return Math.max(1, Math.round(x)); var p = Math.pow(10, Math.floor(Math.log10(x)) - 1); return Math.round(x / p) * p; }
+    var opts = [H, nice(H * 0.4), nice(H * 2.3)].filter(function (v, i, a) { return a.indexOf(v) === i && v > 0; });
+    if (opts.length < 3) opts = [H, H + 3, H * 3 + 5];
+    opts.sort(function (a, b) { return a - b; });
+    var quiz = el('div', 'quizrow'), qm = el('p', 'msg'); qm.setAttribute('aria-live', 'polite');
+    var qk = kicker('Guess first. How many hours with Claude?'); qk.style.width = '100%'; quiz.appendChild(qk);
+    opts.forEach(function (v) { var b = el('button', 'btn ghost', fmt(v) + ' h'); b.type = 'button'; b.setAttribute('data-v', String(v)); quiz.appendChild(b); });
+    var weeks = H / 40, days = H / 8;
+    var line = weeks >= 1.5 ? ['That is ' + fmt(weeks) + ' working', 'weeks.'] : days >= 1.5 ? ['That is ' + fmt(days) + ' working', 'days.'] : ['Every minute', 'counted.'];
+    add(c, kicker('Time spent with Claude'), quiz, qm, h2(line[0], line[1]), big(fmt(H) + ' h', 'of active time with Claude, pauses over 10 minutes cut out'));
+    var mh = D.months && D.months.hours ? arr(D.months.hours, 12) : null;
+    if (mh) {
+      var first = mh.findIndex(function (v) { return v > 0; }), last = 11 - mh.slice().reverse().findIndex(function (v) { return v > 0; });
+      if (first >= 0 && last > first) {
+        var vals = mh.slice(first, last + 1), peak = vals.indexOf(Math.max.apply(null, vals));
+        var ch = el('div', 'chart'), parts = barChart(vals, MONTHS.slice(first, last + 1).map(function (m) { return m.slice(0, 3); }), 'Active hours per month. ' + MONTHS[first + peak] + ' has the most, ' + fmt1(vals[peak]) + ' hours.');
+        add(ch, chartLabel('Hours per month', MONTHS[first + peak] + ': ' + fmt1(vals[peak]) + ' h'), parts[0], parts[1]); c.appendChild(ch);
+      }
+    }
+    var dl = D.days || {}, ps = D.parallel && D.parallel.sessions;
+    add(c, facts([
+      dl.longest && dl.longest.hours ? [fmt1(dl.longest.hours) + ' h', 'on ' + dLong(dl.longest.date) + ', your longest day'] : null,
+      dl.over8h ? [fmt(dl.over8h), plural(dl.over8h, 'day').replace(/^[\d,]+ /, '') + ' with more than 8 hours'] : null,
+      ps && ps.count > 1 ? [fmt(ps.count), 'Claude Code sessions running at once, at the peak'] : null,
+      T.claudeHours > H ? [fmt(T.claudeHours) + ' h', "of Claude's own working time, parallel sessions added up"] : null
+    ]));
+    c.classList.add('guess');
+    quiz.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      c.classList.remove('guess'); quiz.hidden = true;
+      qm.textContent = Number(b.getAttribute('data-v')) === H ? 'Spot on. You know yourself.' : 'You said ' + b.textContent + '. Here is the real number.';
+    });
+  })();
+
+  /* ---------- busiest day, minute by minute ---------- */
+  var TL = D.dayTimeline;
+  if (TL && TL.rows && TL.rows.length) (function () {
+    var c = card('ink', 'day'), bd = D.biggestDay || {};
+    add(c, kicker(dFull(TL.date)), h2('Your busiest day,', 'minute by minute.'));
+    add(c, facts([
+      bd.sessions ? [fmt(bd.sessions), plural(bd.sessions, 'session').replace(/^[\d,]+ /, '') + ' that day'] : null,
+      bd.hours ? [fmt1(bd.hours) + ' h', 'active, pauses over 10 minutes cut'] : null,
+      bd.prompts ? [fmt(bd.prompts), 'messages you typed'] : null,
+      TL.actions ? [fmt(TL.actions), 'actions by Claude'] : null
+    ]));
+    var par = new Array(1440).fill(0), kinds = {};
+    var rows = el('div', 'tl');
+    TL.rows.forEach(function (r, i) {
+      var kind = /^[CWH]$/.test(r.kind) ? r.kind : 'C'; kinds[kind] = 1;
+      var row = el('div', 'tl-row ' + kind), track = el('span', 'tl-track');
+      row.appendChild(el('b', '', String(i + 1)));
+      (r.runs || []).forEach(function (run) {
+        var s = Math.max(0, Math.min(1439, num(run[0]))), len = Math.max(1, num(run[1]));
+        for (var k = s; k < s + len && k < 1440; k++) par[k]++;
+        var bar = el('i'); bar.style.left = (s / 14.4).toFixed(2) + '%'; bar.style.width = (Math.min(len, 1440 - s) / 14.4).toFixed(2) + '%'; track.appendChild(bar);
+      });
+      row.appendChild(track); rows.appendChild(row);
+    });
+    var top = Math.max.apply(null, par), atM = par.indexOf(top);
+    function axis() { var a = el('div', 'tl-axis'); a.setAttribute('aria-hidden', 'true'); ['00', '03', '06', '09', '12', '15', '18', '21'].forEach(function (t) { a.appendChild(el('span', '', t)); }); return a; }
+    if (top > 1) {
+      var y = function (v) { return (60 - v / top * 56).toFixed(1); }, d = 'M0,60L0,' + y(par[0]);
+      for (var m = 1; m < 1440; m++) if (par[m] !== par[m - 1]) d += 'L' + m + ',' + y(par[m - 1]) + 'L' + m + ',' + y(par[m]);
+      d += 'L1440,' + y(par[1439]) + 'L1440,60Z';
+      var pb = el('div', 'tl-par'), NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+      svg.setAttribute('viewBox', '0 0 1440 60'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('role', 'img');
+      svg.setAttribute('aria-label', 'Sessions running in the same minute, at most ' + top);
+      path.setAttribute('d', d); svg.appendChild(path); pb.appendChild(svg);
+      var ch1 = el('div', 'chart'); add(ch1, chartLabel('Sessions running at once', 'peak ' + top + ', at ' + pd(Math.floor(atM / 60)) + ':' + pd(atM % 60)), pb, axis()); c.appendChild(ch1);
+    }
+    var lab = el('div', 'chart-label'), key = el('span', 'tl-key');
+    lab.appendChild(el('span', '', 'One row per session'));
+    [['C', 'Code'], ['W', 'Cowork'], ['H', 'chat']].forEach(function (k) { if (!kinds[k[0]]) return; key.appendChild(el('i', k[0])); key.appendChild(document.createTextNode(' ' + k[1] + ' ')); });
+    if (Object.keys(kinds).length > 1) lab.appendChild(key);
+    rows.setAttribute('role', 'img'); rows.setAttribute('aria-label', TL.rows.length + ' sessions across ' + dLong(TL.date) + ', one row each.');
+    var ch2 = el('div', 'chart'); add(ch2, lab, rows, axis()); c.appendChild(ch2);
+    c.appendChild(para('A bar marks every minute with a message or an action, gaps under 5 minutes closed. Sessions are numbered in the order they started' + (TL.more ? '; ' + fmt(TL.more) + ' more did not fit.' : '.')));
+  })();
+
+  /* ---------- messages per month and the calendar ---------- */
+  var MO = D.months || {};
+  var mCode = arr(MO.code, 12), mCow = arr(MO.cowork, 12), mChat = arr(MO.chat, 12);
+  var mTot = mCode.map(function (v, i) { return v + mCow[i] + mChat[i]; });
+  var heatKeys = Object.keys(D.heat || {}).filter(function (k) { return parseDay(k) && num(D.heat[k]) > 0; }).sort();
+  if (sum(mTot) > 0 || heatKeys.length) (function () {
+    var c = card('butter', 'months');
+    var series = [['Chat', mChat, 'var(--fg)'], ['Cowork', mCow, 'var(--tomato)'], ['Claude Code', mCode, 'var(--hi)']].filter(function (s) { return sum(s[1]) > 0; });
+    add(c, kicker('Messages per month' + (series.length > 1 ? ', ' + series.map(function (s) { return s[0]; }).join(', ') : '')));
+    var first = mTot.findIndex(function (v) { return v > 0; }), last = 11 - mTot.slice().reverse().findIndex(function (v) { return v > 0; });
+    if (first >= 0) {
+      var peak = first; for (var i = first; i <= last; i++) if (mTot[i] > mTot[peak]) peak = i;
+      var total = sum(mTot), share = Math.round(mTot[peak] / total * 100);
+      c.appendChild(h2('Your biggest month:', MONTHS[peak] + '.'));
+      var box = el('div', 'bars stack'), max = mTot[peak] || 1;
+      box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Messages per month. ' + MONTHS[peak] + ' has ' + fmt(mTot[peak]) + ' of ' + fmt(total) + '.');
+      for (var mi = first; mi <= last; mi++) {
+        var col = el('div'); col.title = fmt(mTot[mi]);
+        series.forEach(function (s) { var v = s[1][mi]; if (!v) return; var b = el('i'); b.style.background = s[2]; b.style.height = Math.max(1, v / max * 100).toFixed(2) + '%'; col.appendChild(b); });
+        box.appendChild(col);
+      }
+      var ax = el('div', 'axis'); ax.setAttribute('aria-hidden', 'true');
+      for (var ai = first; ai <= last; ai++) ax.appendChild(el('span', '', MONTHS[ai].slice(0, 3)));
+      var ch = el('div', 'chart'); add(ch, box, ax); c.appendChild(ch);
+      if (series.length > 1) {
+        var lg = el('div', 'legend' + (series.length === 3 ? ' three' : ''));
+        series.forEach(function (s) { var d = el('div'), sw = el('i'); sw.style.background = s[2]; add(d, sw, document.createTextNode(s[0]), el('span', '', fmt(sum(s[1])))); lg.appendChild(d); });
+        c.appendChild(lg);
+      }
+      if (last > first) c.appendChild(para(MONTHS[peak] + ' holds ' + fmt(mTot[peak]) + ' of your ' + fmt(total) + ' messages. That is ' + share + ' %.', 'lede'));
+    }
+    if (heatKeys.length) {
+      var d0 = parseDay(heatKeys[0]), d1 = parseDay(heatKeys[heatKeys.length - 1]);
+      var start = new Date(d0); start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+      var hmax = Math.max.apply(null, heatKeys.map(function (k) { return num(D.heat[k]); })) || 1;
+      var heat = el('div', 'heat'), weeks = 0;
+      for (var d = new Date(start); d <= d1; d.setDate(d.getDate() + 1)) {
+        var k = d.getFullYear() + '-' + pd(d.getMonth() + 1) + '-' + pd(d.getDate()), v = num(D.heat[k]);
+        if (d < d0) { heat.appendChild(el('i', 'x')); continue; }
+        var r = v / hmax, l = !v ? 0 : v === hmax ? 5 : r < 0.1 ? 1 : r < 0.3 ? 2 : r < 0.6 ? 3 : 4;
+        var cell = el('i', 'l' + l); cell.title = dShort(k) + ': ' + fmt(v); heat.appendChild(cell);
+        if (d.getDay() === 1) weeks++;
+      }
+      heat.setAttribute('role', 'img'); heat.setAttribute('aria-label', 'Calendar of daily messages from ' + dLong(heatKeys[0]) + ' to ' + dLong(heatKeys[heatKeys.length - 1]) + ', one column per week.');
+      var hc = el('div', 'chart'); add(hc, chartLabel('You wrote on ' + plural(heatKeys.length, 'day') + ' since ' + dLong(heatKeys[0]), 'one column per week'), heat); c.appendChild(hc);
+    }
+    if (cov.partial) c.appendChild(para('Claude Code clears old history on its own, so its share before ' + dLong(cov.codeFirstDay) + ' may be larger than shown.'));
+    var bd = D.biggestDay;
+    add(c, trio([
+      T.longestStreak > 1 ? [fmt(T.longestStreak), 'day streak' + (T.streakEnd === cov.lastDay ? ', still running' : '')] : null,
+      bd && bd.prompts ? [fmt(bd.prompts), 'messages on ' + dShort(bd.date) + ', your busiest day'] : null,
+      TL && TL.actions ? [fmt(TL.actions), 'actions by Claude that day'] : null
+    ]));
+  })();
+
+  /* ---------- clock ---------- */
+  var HRS = arr(D.clock && D.clock.hours, 24);
+  if (sum(HRS) > 0) (function () {
+    var c = card('plum', 'clock'), pk = HRS.indexOf(Math.max.apply(null, HRS));
+    var quiet = HRS.indexOf(Math.min.apply(null, HRS));
+    add(c, kicker('Messages by hour, your local time'), h2('Your peak hour: ' + pd(pk) + ':00.', num(D.nightShare) > 0 ? fmt(D.nightShare) + ' % after 23:00.' : 'Not a single message after 23:00.'));
+    var labels = HRS.map(function (v, h) { return h % 6 === 0 ? pd(h) : ''; });
+    var parts = barChart(HRS, labels, 'Messages by hour of the day. Peak at ' + pd(pk) + ':00.');
+    var ch = el('div', 'chart'); add(ch, chartLabel('All year', 'peak ' + pd(pk) + ':00, ' + fmt(HRS[pk]) + ' messages'), parts[0], parts[1]); c.appendChild(ch);
+    c.appendChild(para('Quietest hour of the year: ' + pd(quiet) + ':00 to ' + pd((quiet + 1) % 24) + ':00, with ' + plural(HRS[quiet], 'message') + '.'));
+  })();
+
+  /* ---------- weekday by hour ---------- */
+  var PUNCH = arr(D.punch, 168);
+  if (sum(PUNCH) > 0) (function () {
+    var DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], order = [1, 2, 3, 4, 5, 6, 0];
+    var top = Math.max.apply(null, PUNCH), ti = PUNCH.indexOf(top), tday = DAYS[(Math.floor(ti / 24) + 6) % 7], th = ti % 24;
+    var c = card('forest', 'punch');
+    add(c, kicker('Messages by weekday and hour'), h2(tday + ' at ' + pd(th) + ':00.', 'Your hottest hour.'));
+    var g = el('div', 'punch');
+    order.forEach(function (wd, r) {
+      g.appendChild(el('b', '', DAYS[r].slice(0, 3)));
+      for (var h = 0; h < 24; h++) {
+        var v = PUNCH[wd * 24 + h], i = el('i'), sp = el('span');
+        sp.style.opacity = v ? (0.12 + 0.88 * Math.sqrt(v / top)).toFixed(2) : '0';
+        i.title = DAYS[r].slice(0, 3) + ' ' + pd(h) + ':00, ' + plural(v, 'message'); i.appendChild(sp); g.appendChild(i);
+      }
+    });
+    g.setAttribute('role', 'img'); g.setAttribute('aria-label', 'Grid of messages per weekday and hour. Hottest on ' + tday + ' at ' + pd(th) + ':00.');
+    var ax = el('div', 'punch-axis'); ax.setAttribute('aria-hidden', 'true'); ['', '00', '06', '12', '18'].forEach(function (t) { ax.appendChild(el('span', '', t)); });
+    var ch = el('div', 'chart'); add(ch, g, ax); c.appendChild(ch);
+    var wk = [0, 0, 0, 0, 0, 0, 0]; PUNCH.forEach(function (v, i) { wk[Math.floor(i / 24)] += v; });
+    var best = wk.indexOf(Math.max.apply(null, wk));
+    c.appendChild(para('Hottest hour of the year: ' + tday + ' ' + pd(th) + ':00 to ' + pd((th + 1) % 24) + ':00, with ' + plural(top, 'message') + '. Your busiest weekday overall: ' + DAYS[(best + 6) % 7] + '.'));
+  })();
+
+  /* ---------- most played tracks: short messages on repeat ---------- */
+  var REP = (D.repeats || []).filter(function (r) { return r && typeof r.text === 'string' && num(r.count) > 1; }).slice(0, 5);
+  if (REP.length) (function () {
+    var c = card('tomato', 'tracks');
+    add(c, kicker('Your most played tracks'), h2('The short messages you sent', 'on repeat.'));
+    c.appendChild(rank(REP.map(function (r) { return { t: r.text, v: plural(r.count, 'play') }; }), true));
+    c.appendChild(para('Messages of 25 characters or fewer, counted across ' + sourceText + '. Case and a final full stop are ignored.'));
+  })();
+
+  /* ---------- extremes ---------- */
+  var EX = D.extremes || {};
+  if (num(EX.longestChars) > 0) (function () {
+    var c = card('paper', 'extremes'), L = num(EX.longestChars), S = num(EX.shortestChars);
+    add(c, kicker('Extremes'), h2('Your longest message', S && S < L ? 'and your shortest.' : 'of the year.'));
+    var words = L / 6.5, wtxt = words >= 1000 ? 'Roughly ' + fmt(Math.round(words / 1000) * 1000) + ' words' : 'Roughly ' + fmt(Math.max(1, Math.round(words))) + ' words';
+    c.appendChild(big(fmt(L), 'characters in one message. ' + wtxt + (L > 20000 ? ', almost certainly pasted in.' : '.')));
+    if (S && S < L) {
+      if (EX.shortestText) { var ty = el('div', 'type', EX.shortestText); c.appendChild(ty); }
+      else c.appendChild(el('div', 'type', plural(S, 'character')));
+      c.appendChild(para(num(EX.shortestCount) > 1 ? 'Your shortest: ' + plural(S, 'character') + '. You sent ' + plural(EX.shortestCount, 'message') + ' that short.' : 'Your shortest: ' + plural(S, 'character') + ', sent once.', 'lede'));
+    }
+  })();
+
+  /* ---------- top projects ---------- */
+  var PR = (D.projects || []).filter(function (p) { return p && p.name; });
+  if (PR.length) (function () {
+    var c = card('mint', 'projects'), byH = PR.some(function (p) { return num(p.hours) > 0; });
+    add(c, kicker('Top projects in Claude Code'), h2('Where the', 'hours went.'));
+    c.appendChild(rank(PR.map(function (p) { var v = byH ? num(p.hours) : num(p.prompts); return { t: p.name, v: byH ? fmt1(v) + ' h' : plural(v, 'message'), m: v }; })));
+    c.appendChild(para('Folder names of your Claude Code sessions. Sessions running side by side in one project count once.'));
+  })();
+
+  /* ---------- failures ---------- */
+  if (num(F.toolErrors) + num(F.compactions) + num(F.hardResets) + num(F.retries) > 0) (function () {
+    var c = card('forest', 'fail');
+    add(c, kicker('The fails'), h2('It did not always', 'work.'));
+    if (num(F.toolErrors) > 0) {
+      var per = num(F.toolResults) ? Math.max(1, Math.round(F.toolErrors / F.toolResults * 100)) : null;
+      c.appendChild(big(fmt(F.toolErrors), 'actions that failed' + (per ? ', about ' + per + ' in every 100.' : '.')));
+    }
+    add(c, facts([
+      F.longestErrorStreak > 1 ? [fmt(F.longestErrorStreak), 'failures in a row, the longest losing streak'] : null,
+      F.compactions ? [fmt(F.compactions), 'times a session ran out of room and went on from a summary'] : null,
+      F.hardResets ? [fmt(F.hardResets), 'times the work was thrown away with a hard reset'] : null,
+      F.retries ? [fmt(F.retries), 'times you asked for another try'] : null,
+      R.pushback ? [fmt(R.pushback), 'times you told Claude it was wrong'] : null,
+      R.interrupts ? [fmt(R.interrupts), 'times you cut Claude off mid answer'] : null
+    ]));
+  })();
+
+  /* ---------- badge pack ---------- */
+  var PAR = D.parallel || {}, sessPeak = num(PAR.sessions && PAR.sessions.count), subPeak = num(PAR.subagents && PAR.subagents.count);
+  var dayH = num(D.days && D.days.longest && D.days.longest.hours);
+  var COMMON = [
+    ['FAN OUT', sessPeak, fmt(sessPeak), 'sessions running at once', 2],
+    ['IRON STREAK', num(T.longestStreak), fmt(T.longestStreak), 'days in a row', 3],
+    ['DOUBLE SHIFT', dayH, fmt1(dayH) + ' h', 'in a single day', 4],
+    ['CACHE WHALE', num(T.cacheRead), compact(T.cacheRead), 'tokens read back from cache', 1e6],
+    ['MIDDLE MANAGER', num(T.subagents), fmt(T.subagents), 'helper agents put to work', 1],
+    ['OUT OF ROOM', num(F.compactions), fmt(F.compactions), 'sessions that overflowed and went on', 1],
+    ['NIGHT SHIFT', num(D.nightShare), fmt(D.nightShare) + ' %', 'of all messages after 23:00', 1],
+    ['TEST PILOT', num(A.testRuns), fmt(A.testRuns), 'test runs', 1],
+    ['SHIP IT', num(T.commits), fmt(T.commits), 'commit commands', 1],
+    ['CHATTERBOX', num(T.prompts), fmt(T.prompts), 'messages typed', 1]
+  ].filter(function (b) { return b[1] >= b[4]; }).slice(0, 8);
+  if (COMMON.length % 2) COMMON.pop();
+  var RARE = [
+    ['HYDRA', sessPeak, 10, true, fmt(sessPeak), 'sessions at once', 'more than 10'],
+    ['SWARM', subPeak, 25, false, fmt(subPeak), 'helper agents in one minute', '25 in one minute'],
+    ['SIXTEEN PLUS', dayH, 16, true, fmt1(dayH) + ' h', 'in a single day', 'a day over 16 h'],
+    ['THIRTY CLUB', num(T.longestStreak), 30, false, fmt(T.longestStreak), 'days in a row', '30 days in a row'],
+    ['SIX FIGURES', actionsAll, 100000, false, fmt(actionsAll), 'actions', '100,000 actions'],
+    ['FIVE HUNDRED', num(T.activeHours), 500, false, fmt(T.activeHours) + ' h', 'hours', '500 hours'],
+    ['LEGION', num(T.subagents), 1000, false, fmt(T.subagents), 'helper agents', '1,000 helper agents'],
+    ['TEN THOUSAND', num(T.prompts), 10000, false, fmt(T.prompts), 'messages', '10,000 messages']
+  ];
+  if (COMMON.length >= 2) (function () {
+    var c = card('cobalt', 'pack');
+    add(c, kicker('Your pack of ' + (NUMW[COMMON.length] || COMMON.length)), h2('Tap to open.', 'Badges of ' + D.year + '.'));
+    var pack = el('div', 'pack');
+    COMMON.forEach(function (b) { var t = el('button', 'tc'); t.type = 'button'; add(t, el('span', 'k', b[0]), el('b', '', b[2]), el('span', 'd', b[3])); pack.appendChild(t); });
+    add(c, pack, el('p', 'kicker pack-gap', 'Rare pulls. Hard thresholds, no mercy.'));
+    var rare = el('div', 'pack');
+    RARE.forEach(function (r) {
+      var ok = r[3] ? r[1] > r[2] : r[1] >= r[2], pct = Math.min(99, Math.floor(r[1] / r[2] * 100));
+      var t = el('button', 'tc ' + (ok ? 'rare' : 'locked')); t.type = 'button';
+      add(t, el('span', 'stamp', ok ? 'RARE' : 'LOCKED'), el('span', 'k', r[0]), el('b', '', r[4]));
+      if (ok) t.appendChild(el('span', 'd', r[5] + '. Needed ' + r[6] + '.'));
+      else { t.appendChild(el('span', 'd', 'of ' + r[6] + '. ' + pct + ' % there.')); var mt = el('span', 'meter'), f = el('i'); f.style.width = pct + '%'; mt.appendChild(f); t.appendChild(mt); }
+      rare.appendChild(t);
+    });
+    c.appendChild(rare);
+    Array.prototype.forEach.call(c.querySelectorAll('.tc'), function (b) {
+      b.classList.add('shut'); b.setAttribute('aria-label', b.classList.contains('locked') ? 'Reveal locked badge' : b.classList.contains('rare') ? 'Reveal rare badge' : 'Reveal badge');
+      b.addEventListener('click', function () { b.classList.remove('shut'); b.removeAttribute('aria-label'); });
+    });
+  })();
+
+  /* ---------- models, eras and the cache counter ---------- */
+  var MODELS = (D.models || []).filter(function (m) { return m && m.name && num(m.share) > 0; });
+  if (MODELS.length) (function () {
+    var c = card('paper', 'models');
+    var PAL = ['var(--cobalt)', 'var(--tomato)', 'var(--forest)', 'var(--rose)', 'var(--plum)', 'var(--butter)', 'var(--oxblood)', 'var(--mint)'];
+    var LIGHT = { 'var(--rose)': 1, 'var(--butter)': 1, 'var(--mint)': 1 };
+    var colour = {}, ci = 0;
+    function col(n) { if (!colour[n]) colour[n] = PAL[ci++ % PAL.length]; return colour[n]; }
+    var out = num(T.output);
+    add(c, kicker('Models, share of replies'), h2(out ? compact(out) + ' tokens written,' : 'Your models,', (NUMW[MODELS.length] || MODELS.length) + ' ' + (MODELS.length === 1 ? 'voice.' : 'voices.')));
+    var split = el('div', 'split'); split.setAttribute('role', 'img');
+    split.setAttribute('aria-label', MODELS.map(function (m) { return m.name + ' ' + Math.round(m.share * 100) + ' percent'; }).join(', ') + '.');
+    var lg = el('div', 'legend');
+    MODELS.forEach(function (m) {
+      var p = Math.round(m.share * 100), seg = el('i'); seg.style.width = (m.share * 100).toFixed(1) + '%'; seg.style.background = col(m.name); split.appendChild(seg);
+      var d = el('div'), sw = el('i'); sw.style.background = col(m.name); add(d, sw, document.createTextNode(m.name), el('span', '', (p < 1 ? '<1' : p) + ' %')); lg.appendChild(d);
+    });
+    add(c, split, lg);
+    var ER = (D.modelEras || []).filter(function (e) { return e && e.model && /^\d{4}-\d\d$/.test(e.month); });
+    if (ER.length > 1) {
+      var bar = el('div', 'eras'), key = el('div', 'eras-key'), seen = {};
+      ER.forEach(function (e) {
+        var m = Number(e.month.slice(5)) - 1, i = el('i', '', MONTHS[m].slice(0, 3)), cc = col(e.model);
+        i.style.background = cc; i.style.color = LIGHT[cc] ? 'var(--ink)' : 'var(--paper)'; i.title = MONTHS[m] + ': ' + e.model + ', ' + num(e.share) + ' %'; bar.appendChild(i);
+        if (!seen[e.model]) { seen[e.model] = 1; var s = el('span'), sw = el('i'); sw.style.background = cc; add(s, sw, document.createTextNode(e.model)); key.appendChild(s); }
+      });
+      bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', 'Leading model per month: ' + ER.map(function (e) { return MONTHS[Number(e.month.slice(5)) - 1] + ' ' + e.model; }).join(', ') + '.');
+      var ch = el('div', 'chart'), lab = chartLabel('Model eras', 'who wrote the most, month by month'); add(ch, lab, bar, key); c.appendChild(ch);
+    }
+    c.appendChild(para('Claude Code only. A token is roughly three quarters of a word.'));
+    if (num(T.cacheRead) > 0) {
+      var tk = el('div', 'ticker'), span = el('span', '', fmt(T.cacheRead)); span.setAttribute('aria-hidden', 'true');
+      add(tk, span, el('span', 'sr', compact(T.cacheRead)), el('small', '', 'tokens of context read back from cache. Claude rereads the conversation before every answer.'));
+      c.appendChild(tk);
+      var FINAL = num(T.cacheRead);
+      if ('IntersectionObserver' in window && window.requestAnimationFrame && !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        span.textContent = '0';
+        var tio = new IntersectionObserver(function (es) {
+          if (!es.some(function (e) { return e.isIntersecting; })) return;
+          tio.disconnect(); var t0 = performance.now();
+          (function step(now) { var p = Math.min(1, (now - t0) / 3000), e = 1 - Math.pow(1 - p, 3); span.textContent = fmt(FINAL * e); if (p < 1) requestAnimationFrame(step); })(t0);
+        }, { threshold: 0.6 });
+        tio.observe(tk);
+      }
+    }
+  })();
+
+  /* ---------- receipt ---------- */
+  var V = D.value || {};
+  if (num(V.usd) > 0 || num(T.claudeWords) > 0) (function () {
+    var c = card('tomato', 'receipt');
+    add(c, kicker('The receipts'), h2('Keep the', 'receipt.'));
+    var r = el('div', 'receipt'); r.setAttribute('role', 'group'); r.setAttribute('aria-label', 'Receipt for the year');
+    var head = el('h3', '', 'CLAUDE WRAPPED'); head.appendChild(el('br')); head.appendChild(document.createTextNode('RECEIPT ' + D.year)); r.appendChild(head);
+    function row(a, b, cls) { var d = el('div', 'row' + (cls ? ' ' + cls : '')); add(d, el('span', '', a), el('span', '', b)); r.appendChild(d); }
+    if (cov.firstDay) row(dShort(cov.firstDay) + ' to ' + dShort(cov.lastDay), plural(T.activeDays, 'active day'));
+    r.appendChild(el('hr'));
+    if (T.claudeWords) row('Words by Claude', fmt(T.claudeWords));
+    if (T.promptWords) row('Words by you', fmt(T.promptWords));
+    if (T.output) row('Tokens written', compact(T.output));
+    if (T.cacheRead) row('Tokens re-read from cache', compact(T.cacheRead));
+    r.appendChild(el('hr'));
+    row('"please"', 'x ' + fmt(R.please)); row('"thanks"', 'x ' + fmt(R.thanks)); row('"sorry"', 'x ' + fmt(R.sorry));
+    row('swear words', 'x ' + fmt(R.swears)); row('cut Claude off mid answer', 'x ' + fmt(R.interrupts));
+    row('told Claude it was wrong', 'x ' + fmt(R.pushback)); row('"You\'re absolutely right"', 'x ' + fmt(R.absolutelyRight));
+    if (num(V.usd) > 0) {
+      r.appendChild(el('hr'));
+      row('TOTAL AT LIST PRICE', '$' + fmt(V.usd), 'tot');
+      if (V.perActiveDay) row('per active day', '$' + fmt(V.perActiveDay));
+      row('published average per day', '$13');
+    }
+    r.appendChild(el('hr'));
+    var foot = el('p', 'c', 'LIST PRICE, NOT A BILL'); foot.appendChild(el('br')); foot.appendChild(document.createTextNode('THANK YOU, COME AGAIN')); r.appendChild(foot);
+    c.appendChild(r);
+    if (V.benchmark && num(V.usd) > 0) c.appendChild(para('Estimate from public list prices per model, Claude Code tokens only. Benchmark: ' + V.benchmark + '.'));
+  })();
+
+  /* ---------- how Claude worked ---------- */
+  if (num(T.toolCalls) > 0) (function () {
+    var c = card('forest', 'terminal'), bash = num(D.bashCommands), share = Math.round(bash / num(T.toolCalls) * 100);
+    var lead = share >= 30;
+    add(c, kicker('How Claude worked for you'), h2(lead ? 'Mostly in the' : 'All over the', lead ? 'terminal.' : 'toolbox.'));
+    add(c, facts([
+      bash ? [compact(bash), 'shell commands, ' + share + ' % of all Code actions'] : null,
+      T.linesWritten ? [compact(T.linesWritten), 'lines written to files'] : null,
+      T.subagents ? [fmt(T.subagents), 'helper agents started'] : null,
+      T.commits ? [fmt(T.commits), 'commit commands'] : null,
+      T.webSearches + T.webFetches ? [fmt(num(T.webSearches) + num(T.webFetches)), 'web searches and page reads'] : null,
+      T.filesTouched ? [fmt(T.filesTouched), 'different files written or edited'] : null
+    ]));
+    var LG = (D.langs || []).filter(function (l) { return l && l.name; });
+    if (LG.length) c.appendChild(para('Most touched file type: ' + LG[0].name + (LG[1] ? ', ahead of ' + LG[1].name + (LG[2] ? ' and ' + LG[2].name : '') : '') + '.'));
+    var SK = (D.skills || []).filter(function (s) { return s && s.name; }).slice(0, 5);
+    if (SK.length) { c.appendChild(kicker('Top skills, typed commands included')); c.appendChild(rank(SK.map(function (s) { return { t: s.name, v: fmt(s.count) }; }))); }
+  })();
+
+  /* ---------- Claude on its own ---------- */
+  var codeActs = num(T.toolCalls), perPrompt = promptsCode ? Math.round(codeActs / promptsCode) : 0;
+  if (subPeak > 1 || num(A.subagentHours) > 0 || num(A.maxActionsPerPrompt) > 0 || num(A.testRuns) > 0) (function () {
+    var c = card('plum', 'autonomy'), sp = PAR.subagents;
+    add(c, kicker('Claude on its own, Claude Code'), perPrompt > 1 ? h2('One message in,', perPrompt + ' actions out.') : h2('Claude, left', 'to it.'));
+    if (subPeak > 1) c.appendChild(big(fmt(subPeak), 'helper agents working in the same minute, ' + dLong(sp.at) + ' at ' + tOf(sp.at)));
+    else if (num(A.maxActionsPerPrompt) > 0) c.appendChild(big(fmt(A.maxActionsPerPrompt), 'actions from a single message, the record'));
+    var lu = A.longestUnattended;
+    add(c, facts([
+      A.subagentHours ? [fmt(A.subagentHours) + ' h', 'worked by helper agents alone'] : null,
+      A.testRuns ? [fmt(A.testRuns), 'test runs'] : null,
+      A.filesWritten ? [fmt(A.filesWritten), 'different files written or edited'] : null,
+      A.builds ? [fmt(A.builds), 'builds'] : null,
+      subPeak > 1 && A.maxActionsPerPrompt ? [fmt(A.maxActionsPerPrompt), 'actions from a single message, the record'] : null,
+      lu && lu.minutes ? [fmt(lu.minutes) + ' min', 'longest run with nobody typing, ' + dLong(lu.start) + ' from ' + tOf(lu.start)] : null
+    ]));
+    if (num(A.unattendedHours) > 0) c.appendChild(para('Claude worked unattended for ' + fmt1(A.unattendedHours) + ' hours in total: every minute with an action while nobody had typed in any session for more than ten minutes.'));
+  })();
+
+  /* ---------- Cowork ---------- */
+  if (cow && num(cow.sessions) > 0) (function () {
+    var c = card('rose', 'cowork');
+    add(c, kicker('Cowork' + (cow.firstDay ? ', ' + dShort(cow.firstDay) + ' to ' + dShort(cow.lastDay) : '')), h2('The desk next', 'to yours.'));
+    c.appendChild(big(fmt(cow.sessions), 'Cowork sessions, ' + plural(cow.prompts, 'message') + ', ' + plural(cow.toolCalls, 'action')));
+    var tf = (cow.topFolders || [])[0];
+    add(c, facts([
+      cow.activeHours ? [fmt(cow.activeHours) + ' h', 'of active time'] : null,
+      cow.busiestDay ? [fmt(cow.busiestDay.prompts), 'messages on ' + dLong(cow.busiestDay.date) + ', the busiest Cowork day'] : null,
+      tf && tf.name ? [fmt(tf.sessions), 'sessions in the folder ' + tf.name] : null,
+      cow.prompts && cow.sessions ? [fmt1(cow.prompts / cow.sessions), 'messages per session'] : null
+    ]));
+  })();
+
+  /* ---------- personality ---------- */
+  var PE = D.personality;
+  if (PE && PE.name) (function () {
+    var c = card('butter', 'type');
+    add(c, kicker('Your listener type'), el('div', 'type', PE.name), para(PE.tagline || '', 'lede'), PE.desc ? para(PE.desc) : null);
+    var LGD = (PE.legend || []).filter(function (l) { return l && l.letter; });
+    if (LGD.length) { var cd = el('div', 'codes'); LGD.forEach(function (l) { var d = el('div'); add(d, el('b', '', l.letter), el('span', '', l.word + ': ' + String(l.line || '').replace(/\.$/, '').toLowerCase())); cd.appendChild(d); }); c.appendChild(cd); }
+    if (PE.runnerUp) c.appendChild(para('Runner up: ' + PE.runnerUp + '.'));
+  })();
+
+  /* ---------- duel ---------- */
+  var CATS = [['h', 'Hours with Claude', ' h'], ['p', 'Messages typed', ''], ['a', 'Actions by Claude', ''], ['l', 'Lines written', ''], ['g', 'Helper agents', ''], ['d', 'Active days', ''], ['k', 'Longest streak', ' d'], ['b', 'Biggest day', ' msgs'], ['i', 'Times you cut Claude off', ''], ['o', 'Share after 23:00', ' %'], ['u', 'List price', '$']];
+  function decode(code) {
+    var t = String(code || '').replace(/\s+/g, ''); if (t.indexOf('CW1:') !== 0 || t.length > 2000) return null;
+    try {
+      var bin = atob(t.slice(4).replace(/-/g, '+').replace(/_/g, '/')), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var o = JSON.parse(new TextDecoder().decode(bytes)); if (!o || typeof o !== 'object') return null;
+      var r = { n: String(o.n || 'Anon').slice(0, 18), c: String(o.c || '').replace(/[^A-Z]/g, '').slice(0, 4) };
+      CATS.forEach(function (c) { var v = Number(o[c[0]]); r[c[0]] = isFinite(v) && v >= 0 ? Math.min(v, 1e12) : 0; });
+      return r;
+    } catch (e) { return null; }
+  }
+  var ME = decode(D.duelCode);
+  if (ME) (function () {
+    var KEY = 'cw-duel-' + D.year, MAXP = 12, codes = [];
+    try { codes = JSON.parse(localStorage.getItem(KEY) || '[]').filter(function (x) { return typeof x === 'string'; }).slice(0, 11); } catch (e) { codes = []; }
+    var c = card('ink', 'duel'); c.id = 'duel';
+    add(c, kicker('Wrapped party, play whenever'), h2('The', 'duel.'), para("Paste a friend's duel code, or open a duel link. Whoever leads a category takes the point.", 'lede'));
+    var score = el('div', 'duel-score'), twinBox = el('div', 'board'), twin = el('p', 'twin'), far = el('p');
+    add(twinBox, kicker('Claude twin'), twin, far);
+    var groupBox = el('div', 'board'), gFacts = el('dl', 'facts'), gList = el('ol', 'rank');
+    add(groupBox, kicker('Group wrapped'), gFacts, gList);
+    var cats = el('div', 'duel-cats');
+    add(c, score, twinBox, groupBox, cats);
+
+    var form = el('form', 'duel-form'), lab = el('label', 'kicker', 'Add a challenger'), inp = el('textarea');
+    lab.setAttribute('for', 'duel-in'); inp.id = 'duel-in'; inp.placeholder = 'CW1:...'; inp.spellcheck = false; inp.setAttribute('autocomplete', 'off');
+    var r1 = el('div', 'quizrow'), addB = el('button', 'btn', 'Add to the duel'), clrB = el('button', 'btn ghost', 'Clear challengers');
+    addB.type = 'submit'; clrB.type = 'button'; add(r1, addB, clrB);
+    var mine = el('p', 'mycode', D.duelCode), r2 = el('div', 'quizrow'), cpB = el('button', 'btn', 'Copy my code'), lnB = el('button', 'btn ghost', 'Copy duel link');
+    cpB.type = 'button'; lnB.type = 'button'; add(r2, cpB, lnB);
+    var msg = el('p', 'msg'); msg.setAttribute('aria-live', 'polite');
+    add(form, lab, inp, r1, kicker('Your code'), mine, r2, msg);
+    c.appendChild(form);
+    c.appendChild(para('A code holds a first name and a few numbers: hours, messages, actions, lines, helper agents, days, streak, biggest day, interruptions, night share, list price, your four letters and messages per hour of the day. No prompts, no project names. Codes you add stay in this browser. A duel link carries the codes after the # sign, which browsers do not send to any server.'));
+
+    function sig(p) { var n = p.n.trim().toLowerCase(); return n && n !== 'anon' ? 'n:' + n : 'v:' + CATS.map(function (k) { return p[k[0]]; }).join('|'); }
+    function players() {
+      var seen = {}, out = [ME]; seen[sig(ME)] = 1;
+      codes.forEach(function (x) { if (out.length >= MAXP) return; var p = decode(x); if (!p) return; var s = sig(p); if (seen[s]) return; seen[s] = 1; out.push(p); });
+      return out;
+    }
+    function twins(ps) {
+      var max = CATS.map(function (k) { return Math.max.apply(null, ps.map(function (p) { return p[k[0]]; })) || 1; });
+      function vec(p) { return CATS.map(function (k, j) { return p[k[0]] / max[j]; }); }
+      var me = vec(ps[0]);
+      return ps.slice(1).map(function (p) { var v = vec(p), sq = 0; v.forEach(function (x, j) { sq += (x - me[j]) * (x - me[j]); }); return { p: p, s: Math.round((1 - Math.sqrt(sq / CATS.length)) * 100) }; })
+        .sort(function (a, b) { return b.s - a.s; });
+    }
+    function val(v, k) { var t = fmt(v); return k[2] === '$' ? '$' + t : t + k[2]; }
+    function draw() {
+      var ps = players(), wins = ps.map(function () { return 0; });
+      cats.textContent = ''; score.textContent = ''; gFacts.textContent = ''; gList.textContent = '';
+      CATS.forEach(function (k) {
+        var max = Math.max.apply(null, ps.map(function (p) { return p[k[0]]; })) || 1;
+        var solo = ps.length > 1 && ps.filter(function (p) { return p[k[0]] === max; }).length === 1;
+        var box = el('div', 'duel-cat'); box.appendChild(el('h3', '', k[1]));
+        ps.forEach(function (p, i) {
+          var w = solo && p[k[0]] === max; if (w) wins[i]++;
+          var row = el('div', 'duel-row' + (w ? ' win' : '')), br = el('span', 'br'), bar = el('i');
+          bar.style.width = (p[k[0]] / max * 100).toFixed(1) + '%'; br.appendChild(bar);
+          add(row, el('span', 'nm', p.n), br, el('span', 'vl', val(p[k[0]], k))); box.appendChild(row);
+        });
+        cats.appendChild(box);
+      });
+      ps.map(function (p, i) { return { p: p, w: wins[i], i: i }; }).sort(function (a, b) { return b.w - a.w || a.i - b.i; })
+        .forEach(function (x) { var d = el('div'); add(d, el('b', '', ps.length > 1 ? String(x.w) : '?'), el('span', '', x.p.n + (x.p.c ? ' / ' + x.p.c : ''))); score.appendChild(d); });
+      if (ps.length < 3) { twin.textContent = 'The twin unlocks at three players.'; far.textContent = ps.length === 1 ? 'Right now it is only you.' : 'Right now there are two of you.'; }
+      else { var t = twins(ps), last = t[t.length - 1]; twin.textContent = 'Your Claude twin: ' + t[0].p.n + ', ' + t[0].s + ' % alike.'; far.textContent = 'Most opposite: ' + last.p.n + ', ' + last.s + ' % alike. Every category is scaled to the group best before comparing.'; }
+      groupBox.hidden = ps.length < 3;
+      if (ps.length >= 3) {
+        var tot = function (key) { return ps.reduce(function (s, p) { return s + p[key]; }, 0); };
+        [['h', 'hours with Claude, all of you together'], ['a', 'actions Claude took for the group'], ['p', 'messages the group typed'], ['l', 'lines the group had written']].forEach(function (f) {
+          var d = el('div'); add(d, el('dd', '', compact(tot(f[0]))), el('dt', '', f[1] + ' (' + ps.length + ' players)')); gFacts.appendChild(d);
+        });
+        [['o', 'Night owl', '% after 23:00'], ['i', 'Cuts Claude off the most', 'times'], ['k', 'Longest streak', 'days'], ['g', 'Most helper agents', 'agents'], ['u', 'Most expensive habit', '$']].forEach(function (t, n) {
+          var best = ps.slice().sort(function (a, b) { return b[t[0]] - a[t[0]]; })[0], v = fmt(best[t[0]]);
+          var li = el('li'); add(li, el('span', 'n', String(n + 1)), el('span', 't', t[1] + ': ' + best.n), el('span', 'v', t[2] === '$' ? '$' + v : v + ' ' + t[2])); gList.appendChild(li);
+        });
+      }
+    }
+    function keep() { try { localStorage.setItem(KEY, JSON.stringify(codes)); } catch (e) {} }
+    function parse(text) { return String(text || '').split(/[\s,;]+/).map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } }).filter(function (x) { return x.indexOf('CW1:') === 0 && x !== D.duelCode && decode(x); }); }
+    function addCodes(list) { var n = 0; list.forEach(function (x) { if (codes.indexOf(x) < 0 && codes.length < MAXP - 1) { codes.push(x); n++; } }); if (n) { keep(); draw(); } return n; }
+    function copy(text, okMsg) {
+      function fallback() {
+        var ta = el('textarea'); ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select();
+        var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove();
+        msg.textContent = ok ? okMsg : 'Copying did not work here. Select the text and copy it by hand: ' + text;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { msg.textContent = okMsg; }, fallback); else fallback();
+    }
+    function link() { var base = DUEL_BASE_URL || location.href.split('#')[0]; return base + '#' + [D.duelCode].concat(codes).join(','); }
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var n = addCodes(parse(inp.value));
+      msg.textContent = n ? n + ' challenger' + (n > 1 ? 's' : '') + ' added.' : 'That is not a new duel code. It has to start with CW1:';
+      if (n) inp.value = '';
+    });
+    clrB.addEventListener('click', function () { codes = []; keep(); draw(); msg.textContent = 'Challengers cleared.'; });
+    cpB.addEventListener('click', function () { copy(D.duelCode, 'Your code is copied. Send it to a friend.'); });
+    lnB.addEventListener('click', function () { copy(link(), 'Duel link copied, with ' + plural(codes.length + 1, 'code') + ' in it.'); });
+    function fromHash() { var n = addCodes(parse(location.hash.slice(1))); if (n) msg.textContent = plural(n, 'code') + ' from the duel link added.'; }
+    window.addEventListener('hashchange', fromHash);
+    draw(); fromHash();
+  })();
+
+  /* ---------- everything together ---------- */
+  if (chat || cow) (function () {
+    var c = card('paper', 'total');
+    add(c, kicker('Everything together'), h2('One year,', (NUMW[sources.length] || sources.length) + ' ways in.'));
+    /* codeSessions leaves out everything that came from the export (chats and Cowork) */
+    var rows = [['Claude Code', num(T.codeSessions), promptsCode, num(T.toolCalls)]];
+    if (cow) rows.push(['Cowork', num(cow.sessions), promptsCow, num(cow.toolCalls)]);
+    if (chat) rows.push(['Chat', num(chat.conversations), promptsChat, num(chat.toolCalls)]);
+    var wrap = el('div', 'wrap-table'), tb = el('table'), th = el('thead'), tr = el('tr');
+    ['Where', 'Sessions', 'Messages', 'Actions'].forEach(function (h) { tr.appendChild(el('th', '', h)); }); th.appendChild(tr); tb.appendChild(th);
+    var body = el('tbody');
+    rows.forEach(function (r) { var t = el('tr'); r.forEach(function (v, i) { t.appendChild(el('td', '', i ? fmt(v) : v)); }); body.appendChild(t); });
+    tb.appendChild(body);
+    var tf = el('tfoot'), ft = el('tr'); ft.appendChild(el('td', '', 'Total'));
+    [1, 2, 3].forEach(function (i) { ft.appendChild(el('td', '', fmt(rows.reduce(function (s, r) { return s + r[i]; }, 0)))); });
+    tf.appendChild(ft); tb.appendChild(tf); wrap.appendChild(tb); c.appendChild(wrap);
+  })();
+
+  /* ---------- how this was counted, and the credit ---------- */
+  (function () {
+    var n = el('p', 'note');
+    n.appendChild(el('b', '', 'How this was counted. '));
+    n.appendChild(document.createTextNode('Claude Code figures come from the transcript files on this computer' + (cov.codeFirstDay ? ', ' + dLong(cov.codeFirstDay) + ' to ' + dLong(cov.lastDay) : '') + '. ' +
+      (chat || cow ? 'Chat and Cowork figures come from your claude.ai data export. ' : '') +
+      'Lines copied into resumed sessions are counted once. "Messages" means messages you typed, without tool results. Active time counts while something happened and cuts any pause longer than 10 minutes. The price is an estimate from public list prices, not a bill.'));
+    reel.appendChild(n);
+    var f = el('p', 'note');
+    f.appendChild(document.createTextNode('An unofficial fan project, not affiliated with Anthropic or Spotify. Built on the open source tool claude-wrapped by Nate Herk, MIT licence. Everything on this page was computed on your own computer.'));
+    reel.appendChild(f);
+  })();
+
+  /* ---------- story mode: progress segments follow the cards that exist, the aura takes the colour of the card in view ---------- */
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.card')), root = document.documentElement;
+  var prog = el('div', 'prog'); prog.setAttribute('aria-hidden', 'true');
+  cards.forEach(function () { prog.appendChild(el('i')); }); document.body.appendChild(prog);
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var n = cards.indexOf(e.target); e.target.classList.add('in');
+        for (var i = 0; i < prog.children.length; i++) prog.children[i].className = i <= n ? 'on' : '';
+        root.style.setProperty('--aura', getComputedStyle(e.target).backgroundColor);
+      });
+    }, { rootMargin: '-45% 0px -45% 0px' });
+    cards.forEach(function (c) { io.observe(c); });
+  }
+  window.addEventListener('pointermove', function (e) {
+    root.style.setProperty('--ax', (e.clientX / window.innerWidth * 100).toFixed(1) + '%');
+    root.style.setProperty('--ay', (e.clientY / window.innerHeight * 100).toFixed(1) + '%');
+  }, { passive: true });
+  if (D.name) document.title = D.name + "'s Claude Wrapped " + D.year; else document.title = 'Claude Wrapped ' + D.year;
+})();
+</script>
+</body>
+</html>

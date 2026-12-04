@@ -108,6 +108,8 @@ export function scanChatExport(input, year) {
   const cow = { sessions: 0, prompts: 0, toolCalls: 0, activeMin: 0, dayPrompts: {}, folders: {} };
   const chatDays = new Set();
   const months = { chat: new Array(12).fill(0), cowork: new Array(12).fill(0) }; // prompts per month, cards template
+  const promptTs = []; // times of typed prompts, for the unattended count in the main script
+  const chatMap = new Uint8Array(367 * 1440); // same minute slots, plain chats only
 
   for (const conv of list) {
     if (!conv || typeof conv !== 'object') continue;
@@ -122,7 +124,7 @@ export function scanChatExport(input, year) {
     seen.inYear += msgs.length;
     if (!msgs.length) continue;
     const isCow = Array.isArray(conv.computer_folders) && conv.computer_folders.length > 0;
-    const map = isCow ? cowMap : null;
+    const map = isCow ? cowMap : chatMap;
     const mark = (from, to) => { markIn(minuteMap, from, to); if (map) markIn(map, from, to); };
     let tools = 0;
     const S = { start: msgs[0].ts, end: msgs.at(-1).ts, activeMs: 0, prompts: 0, msgs: 0, text: '', textPrompts: 0, days: new Set() };
@@ -153,6 +155,7 @@ export function scanChatExport(input, year) {
       } else if (sender === 'human' || sender === 'user') {
         if (!isCow) chat.messages++;
         if (!text) continue;
+        promptTs.push(ts);
         if (isCow) cow.dayPrompts[dk] = (cow.dayPrompts[dk] || 0) + 1; else chat.prompts++;
         A.prompts++; S.prompts++; day(dk).prompts++;
         A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
@@ -205,5 +208,6 @@ export function scanChatExport(input, year) {
       topFolders: Object.entries(cow.folders).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, sessions]) => ({ name, sessions })),
     };
   }
-  return { agg: A, minuteMap, chat, cowork, seen, months };
+  let chatMin = 0; for (let i = 0; i < chatMap.length; i++) chatMin += chatMap[i];
+  return { agg: A, minuteMap, chat, cowork, seen, months, promptTs, chatHours: Math.round(chatMin / 60) };
 }

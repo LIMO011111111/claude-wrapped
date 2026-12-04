@@ -77,7 +77,7 @@ Controls: tap the right side to go forward, the left side to go back, press and 
 
 ## Estimates
 
-- Hours are wall-clock time with Claude actively working or being prompted, with gaps over 10 minutes cut. Parallel sessions and chats are counted once, and the "Claude logged X hours" line shows the summed total. Project hours use the same clock-time method. Lines copied into resumed or forked sessions are counted once.
+- Hours are wall-clock time with Claude actively working or being prompted, with gaps over 10 minutes cut. Parallel sessions and chats are counted once, and the "Claude logged X hours" line shows the summed total. Project hours use the same clock-time method. Unattended time counts minutes with Claude Code activity while your last message in any product was more than 10 minutes old. Lines copied into resumed or forked sessions are counted once.
 - Value uses Anthropic list prices per model on Claude Code token counts. Chats add nothing to it, since the export has no token counts. It isn't what a subscriber paid, and the slide says so.
 - The top percent comes from a log-normal fit to Anthropic's published Claude Code figure (about $13 per active day on average, under $30 for 90% of users). It's an estimate, and the slide footnote says that too.
 - The claude.ai export format isn't published. The reader accepts both message shapes seen so far (a `text` field and `content` blocks). If a real export reads as zero chats, check its `conversations.json` against `chat-export.mjs`.

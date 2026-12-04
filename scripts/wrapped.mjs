@@ -87,7 +87,8 @@ if (totalFiles) log(`  ${copiedLines.toLocaleString()} copied lines from resumed
 
 let doneFiles = 0, lastPct = 0;
 const wall = new Uint8Array(367 * 1440);
-const sessAt = new Uint16Array(wall.length), subAt = new Uint16Array(wall.length), promptAt = new Uint8Array(wall.length), fileHashes = new Set();
+const sessAt = new Uint16Array(wall.length), subAt = new Uint16Array(wall.length), evAt = new Uint8Array(wall.length), fileHashes = new Set();
+const promptStamps = []; // Float64Arrays of typed prompt times, from the workers and the chat export
 const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new Promise((resolve, reject) => {
   const skip = {}; for (const f of b.files) if (skipByFile[f]) skip[f] = skipByFile[f];
   const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR, skip } });
@@ -97,7 +98,8 @@ const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new
       const pct = Math.floor((doneFiles / totalFiles) * 10) * 10;
       if (pct > lastPct) { lastPct = pct; log(`  ${pct}%`); }
     } else if (m.done) {
-      for (let i = 0; i < wall.length; i++) { wall[i] |= m.minuteMap[i]; sessAt[i] += m.sessCount[i]; subAt[i] += m.subCount[i]; promptAt[i] |= m.promptMap[i]; }
+      for (let i = 0; i < wall.length; i++) { wall[i] |= m.minuteMap[i]; sessAt[i] += m.sessCount[i]; subAt[i] += m.subCount[i]; evAt[i] |= m.evMin[i]; }
+      promptStamps.push(m.promptTs);
       for (const h of m.fileHashes) fileHashes.add(h);
       resolve(m.done);
     }
@@ -129,24 +131,6 @@ function mergeAgg(acc, p) {
 }
 const A = parts.reduce(mergeAgg, {});
 if (fileHashes.size) A.filesTouched = fileHashes.size; // distinct across workers, not summed
-// Unattended: minutes in which Claude did something (a message or an action in a Claude Code session) while nobody
-// had typed a prompt in any Claude Code session for more than 10 minutes. A stretch keeps going across gaps under
-// 5 minutes. Measured on Claude Code only, before chats are merged in.
-const UNATTENDED_MIN = 10;
-let unattMin = 0, unattRun = null;
-{
-  const ev = new Uint8Array(wall.length);
-  for (const s of A.sessions || []) for (const m of s.mins || []) if (m >= 0 && m < ev.length) ev[m] = 1;
-  let lastPrompt = -1e9, runStart = -1, runLast = -1;
-  for (let i = 0; i < ev.length; i++) {
-    if (promptAt[i]) lastPrompt = i;
-    if (!ev[i] || i - lastPrompt <= UNATTENDED_MIN) continue;
-    unattMin++;
-    if (runStart < 0 || i - runLast >= 5 || lastPrompt > runLast) runStart = i;
-    runLast = i;
-    if (!unattRun || i - runStart + 1 > unattRun.minutes) unattRun = { minutes: i - runStart + 1, startMin: runStart };
-  }
-}
 A.hours ||= new Array(24).fill(0); A.weekdays ||= new Array(7).fill(0);
 A.prompts ||= 0; A.sessions ||= []; A.days ||= {}; A.models ||= {};
 
@@ -193,6 +177,8 @@ for (const [k, v] of Object.entries(A.days)) if (k.startsWith(String(YEAR))) mon
 let monthsChat = new Array(12).fill(0), monthsCowork = new Array(12).fill(0);
 
 // ---------- claude.ai chat export (optional) ----------
+let codeWallMin = 0; for (let i = 0; i < wall.length; i++) codeWallMin += wall[i]; // Claude Code only, before chats join
+const hoursBySource = { code: Math.round(codeWallMin / 60) }; // active hours per product, same rule as the total
 let chat = null, cowork = null;
 if (CHAT) {
   try {
@@ -212,6 +198,8 @@ if (CHAT) {
     }
     mergeAgg(A, r.agg);
     for (let i = 0; i < wall.length; i++) wall[i] |= r.minuteMap[i];
+    promptStamps.push(Float64Array.from(r.promptTs));
+    hoursBySource.chat = r.chatHours; hoursBySource.cowork = r.cowork ? r.cowork.activeHours : 0;
     chat = r.chat.conversations ? r.chat : null; cowork = r.cowork; // a Cowork-only export has no chat block
     monthsChat = r.months.chat; monthsCowork = r.months.cowork;
     log(`  chat export: ${r.chat.conversations.toLocaleString()} chats${cowork ? ` and ${cowork.sessions.toLocaleString()} Cowork sessions` : ''} from ${YEAR} read in ${((Date.now() - t1) / 1000).toFixed(1)}s`);
@@ -222,6 +210,30 @@ if (CHAT) {
   }
 }
 if (!A.prompts) noHistory();
+
+// ---------- unattended time (rule of the reference script solo.py) ----------
+const Y0 = new Date(YEAR, 0, 1).getTime();
+const joinSorted = list => { let n = 0; for (const a of list) n += a.length; const out = new Float64Array(n); let o = 0; for (const a of list) { out.set(a, o); o += a.length; } return out.sort(); };
+// Unattended: a minute counts when Claude Code has an event in it (any session or helper agent, typed prompts aside)
+// and the last typed prompt in any product, chat export included, is more than 10 minutes before that minute.
+// The longest stretch strings together minutes more than 30 minutes after the last prompt, across gaps of 5 minutes or less.
+let unattMin = 0, unattRun = null;
+{
+  const ps = joinSorted(promptStamps);
+  let j = 0, lp = -Infinity, st = -1, prev = -1;
+  for (let i = 0; i < evAt.length; i++) {
+    if (!evAt[i]) continue;
+    const t0 = Y0 + i * 60000;
+    while (j < ps.length && ps[j] < t0 + 60000) lp = ps[j++];
+    const gap = t0 - lp;
+    if (gap > 10 * 60000) unattMin++;
+    if (gap > 30 * 60000) {
+      if (st < 0 || i - prev > 5) st = i;
+      prev = i;
+      if (!unattRun || i - st + 1 > unattRun.minutes) unattRun = { minutes: i - st + 1, startMin: st };
+    }
+  }
+}
 
 // ---------- models & value ----------
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -268,7 +280,6 @@ for (const k of activeDayKeys) {
 }
 const activeMinutes = A.sessions.reduce((a, s) => a + s.activeMin, 0); // Claude-time, parallel sessions add up
 let wallMinutes = 0; const wallByDay = {};
-const Y0 = new Date(YEAR, 0, 1).getTime();
 for (let i = 0; i < wall.length; i++) if (wall[i]) { wallMinutes++; const k = dayKey(new Date(Y0 + i * 60000)); wallByDay[k] = (wallByDay[k] || 0) + 1; }
 const tokenDays = activeDayKeys.filter(k => A.days[k].tokens > 0).length || 1;
 const biggest = activeDayKeys.reduce((b, k) => (!b || A.days[k].prompts > A.days[b].prompts ? k : b), null);
@@ -487,6 +498,7 @@ const data = {
   punch: A.punch || new Array(168).fill(0), // prompts per weekday (0 = Sunday) times 24 + hour
   days: { longest: dayHours[0] ? { date: dayHours[0][0], hours: Math.round(dayHours[0][1] * 10) / 10 } : null, over8h: dayHours.filter(d => d[1] > 8).length },
   parallel: { sessions: peakOf(sessAt), subagents: peakOf(subAt) },
+  hoursBySource, // active hours per product, same rule as totals.activeHours; chat and cowork only with --chat
   dayTimeline,
   modelEras,
   repeats: Object.entries(A.repeats || {}).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([text, count]) => ({ text, count })),

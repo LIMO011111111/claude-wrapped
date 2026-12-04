@@ -332,7 +332,7 @@ var D = /*__WRAPPED_DATA__*/null;
     add(term, dots, el('p', '', '> ' + D.firstPrompt.text));
     add(c, kicker('Where it started'), h2(dLong(D.firstPrompt.date) + '. Your first message', 'of the year.'), term);
     var more = num(T.prompts) - 1, sub = D.parallel && D.parallel.subagents;
-    if (more > 0) c.appendChild(para(fmt(more) + ' messages later' + (sub && sub.count > 1 ? ', you had as many as ' + fmt(sub.count) + ' helper agents working in the same minute.' : ', here is how the year went.'), 'lede'));
+    if (more > 0) c.appendChild(para(fmt(more) + ' messages later' + (sub && sub.count > 1 ? ', you had as many as ' + fmt(sub.count) + ' helper agents active in the same minute.' : ', here is how the year went.'), 'lede'));
   })();
 
   /* ---------- hours, with a guess first ---------- */
@@ -707,18 +707,18 @@ var D = /*__WRAPPED_DATA__*/null;
   if (subPeak > 1 || num(A.subagentHours) > 0 || num(A.maxActionsPerPrompt) > 0 || num(A.testRuns) > 0) (function () {
     var c = card('plum', 'autonomy'), sp = PAR.subagents;
     add(c, kicker('Claude on its own, Claude Code'), perPrompt > 1 ? h2('One message in,', perPrompt + ' actions out.') : h2('Claude, left', 'to it.'));
-    if (subPeak > 1) c.appendChild(big(fmt(subPeak), 'helper agents working in the same minute, ' + dLong(sp.at) + ' at ' + tOf(sp.at)));
+    if (subPeak > 1) c.appendChild(big(fmt(subPeak), 'helper agents active in the same minute, pauses up to 10 minutes included, ' + dLong(sp.at) + ' at ' + tOf(sp.at)));
     else if (num(A.maxActionsPerPrompt) > 0) c.appendChild(big(fmt(A.maxActionsPerPrompt), 'actions from a single message, the record'));
     var lu = A.longestUnattended;
     add(c, facts([
-      A.subagentHours ? [fmt(A.subagentHours) + ' h', 'worked by helper agents alone'] : null,
+      A.subagentHours ? [fmt(A.subagentHours) + ' h', 'of helper agent time, each agent counted on its own, pauses over 10 minutes cut'] : null,
       A.testRuns ? [fmt(A.testRuns), 'test runs'] : null,
       A.filesWritten ? [fmt(A.filesWritten), 'different files written or edited'] : null,
       A.builds ? [fmt(A.builds), 'builds'] : null,
       subPeak > 1 && A.maxActionsPerPrompt ? [fmt(A.maxActionsPerPrompt), 'actions from a single message, the record'] : null,
-      lu && lu.minutes ? [fmt(lu.minutes) + ' min', 'longest run with nobody typing, ' + dLong(lu.start) + ' from ' + tOf(lu.start)] : null
+      lu && lu.minutes ? [fmt(lu.minutes) + ' min', 'longest stretch over 30 minutes after your last message, ' + dLong(lu.start) + ' from ' + tOf(lu.start)] : null
     ]));
-    if (num(A.unattendedHours) > 0) c.appendChild(para('Claude worked unattended for ' + fmt1(A.unattendedHours) + ' hours in total: every minute with an action while nobody had typed in any session for more than ten minutes.'));
+    if (num(A.unattendedHours) > 0) c.appendChild(para('Claude worked unattended for ' + fmt1(A.unattendedHours) + ' hours in total: every minute in which Claude Code did something while your last message, in any Claude product, was more than ten minutes old.'));
   })();
 
   /* ---------- Cowork ---------- */
@@ -877,7 +877,7 @@ var D = /*__WRAPPED_DATA__*/null;
     n.appendChild(el('b', '', 'How this was counted. '));
     n.appendChild(document.createTextNode('Claude Code figures come from the transcript files on this computer' + (cov.codeFirstDay ? ', ' + dLong(cov.codeFirstDay) + ' to ' + dLong(cov.lastDay) : '') + '. ' +
       (chat || cow ? 'Chat and Cowork figures come from your claude.ai data export. ' : '') +
-      'Lines copied into resumed sessions are counted once. "Messages" means messages you typed, without tool results. Active time counts while something happened and cuts any pause longer than 10 minutes. The price is an estimate from public list prices, not a bill.'));
+      'Lines copied into resumed sessions are counted once. "Messages" means messages you typed, without tool results. Active time counts every minute in which something happened, plus pauses of up to 10 minutes; longer pauses count as zero, and sessions running side by side count once. The price is an estimate from public list prices, not a bill.'));
     reel.appendChild(n);
     var f = el('p', 'note');
     f.appendChild(document.createTextNode('An unofficial fan project, not affiliated with Anthropic or Spotify. Built on the open source tool claude-wrapped by Nate Herk, MIT licence. Everything on this page was computed on your own computer.'));

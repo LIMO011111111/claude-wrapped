@@ -32,10 +32,13 @@ const markMinutes = (from, to) => {
   let a = Math.max(0, Math.floor((from - YEAR_START) / 60000)), b = Math.min(minuteMap.length - 1, Math.floor((to - YEAR_START) / 60000));
   for (let i = a; i <= b; i++) minuteMap[i] = 1;
 };
-// cards template: how many sessions / subagents were active in each minute, and the minutes Claude worked unattended
-// promptMap marks the minutes with a typed prompt; the main thread uses it to find stretches where Claude worked and nobody typed
-const sessCount = new Uint16Array(minuteMap.length), subCount = new Uint16Array(minuteMap.length), promptMap = new Uint8Array(minuteMap.length);
+// cards template: how many sessions / subagents were active in each minute (pauses up to 10 minutes bridged)
+const sessCount = new Uint16Array(minuteMap.length), subCount = new Uint16Array(minuteMap.length);
 const minuteOf = ts => Math.floor((ts - YEAR_START) / 60000);
+// Unattended time (rule of the reference script solo.py):
+// evMin     minutes with a Claude Code event that is not a typed prompt (Claude's messages, tool results, commands), helper agents included
+// promptTs  the times of typed prompts, to the millisecond
+const promptTs = [], evMin = new Uint8Array(minuteMap.length);
 const fileHashes = new Set(); // distinct files written, as 32-bit hashes; paths never leave the worker
 const fnv = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h; };
 const countOf = (s, needle) => { let n = 0, i = 0; while ((i = s.indexOf(needle, i)) !== -1) { n++; i += needle.length; } return n; };
@@ -125,6 +128,7 @@ function processFile(file) {
     id: sessionId, project, cwd: null, start: 0, end: 0, activeMs: 0, prompts: 0, msgs: 0, tokens: 0,
     entry: null, text: '', textPrompts: 0, last: 0, days: new Set(), firstDay: null, spans: [],
     cspans: [], mins: new Set(), lastPrompt: 0, acts: 0, errRun: 0,
+    cur: 0, // the time of the message line being read, 0 when it was a typed prompt
   };
   // minute ranges in which this file was active, lone events included (for the "at once" counts)
   const addC = (m0, m1) => { const n = S.cspans.length; if (n && m0 <= S.cspans[n - 1] + 1) S.cspans[n - 1] = Math.max(S.cspans[n - 1], m1); else S.cspans.push(m0, m1); };
@@ -153,13 +157,18 @@ function processFile(file) {
       addC(minuteOf(ts - add), minuteOf(ts));
     } else addC(minuteOf(ts), minuteOf(ts));
     if (!isSub) S.mins.add(minuteOf(ts));
+    S.cur = ts;
     if (ts > S.last) S.last = ts;
     if (!isSub && kind) S.days.add(dayKey(d));
     return true;
   };
 
   const skipSet = skip?.[file] ? new Set(skip[file]) : null; // lines another file owns (copied history)
-  readLines(file, line => handleLine(line, S, isSub, touch, skipSet));
+  readLines(file, line => {
+    S.cur = 0;
+    handleLine(line, S, isSub, touch, skipSet);
+    if (S.cur) { const m = minuteOf(S.cur); if (m >= 0 && m < evMin.length) evMin[m] = 1; } // a message line that was not a typed prompt
+  });
 
   // the "at once" counts: every file adds 1 to each minute it was active
   const cnt = isSub ? subCount : sessCount;
@@ -297,11 +306,12 @@ function handleLine(line, S, isSub, touch, skipSet) {
     prompt = args ? args[1].trim() : '';
     if (!prompt) prompt = name;
   } else if (t.startsWith('<')) return; // other system wrappers
+  // a typed prompt, not an event; slash commands stay events for the unattended count, as in the reference
+  if (!cmd && !o.isSidechain) { S.cur = 0; promptTs.push(ts); }
 
   A.prompts++; S.prompts++;
   if (S.lastPrompt && S.acts > A.maxActsPerPrompt) A.maxActsPerPrompt = S.acts;
   S.acts = 0; S.lastPrompt = ts;
-  { const pm = minuteOf(ts); if (pm >= 0 && pm < promptMap.length) promptMap[pm] = 1; }
   A.punch[d.getDay() * 24 + d.getHours()]++;
   day(dk).prompts++;
   A.hours[d.getHours()]++;
@@ -330,5 +340,5 @@ if (mode === 'uuids') {
     parentPort.postMessage({ progress: 1 });
   }
   A.filesTouched = fileHashes.size;
-  parentPort.postMessage({ done: A, minuteMap, sessCount, subCount, promptMap, fileHashes: [...fileHashes] });
+  parentPort.postMessage({ done: A, minuteMap, sessCount, subCount, evMin, promptTs: Float64Array.from(promptTs), fileHashes: [...fileHashes] });
 }

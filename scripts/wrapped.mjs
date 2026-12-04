@@ -418,7 +418,7 @@ const data = {
 };
 
 // Duel code: a short, share-safe summary (numbers and a first name, no prompts, no project names) that friends can paste
-// into a duel page to compare. Format: "CW1:" + base64url(JSON) with one-letter keys.
+// into a duel page to compare. Format: "CW1:" + base64url(JSON) with one-letter keys. Key z (24 hourly prompt counts) feeds the night-shift league.
 {
   const hrs = A.hours || [], hrSum = hrs.reduce((a, b) => a + b, 0) || 1;
   const late = [23, 0, 1, 2, 3, 4].reduce((a, h) => a + (hrs[h] || 0), 0);
@@ -426,6 +426,8 @@ const data = {
     n: String(name || 'Anon').slice(0, 18), h: data.totals.activeHours, p: data.totals.prompts, a: data.totals.toolCalls,
     l: data.totals.linesWritten, g: data.totals.subagents, d: data.totals.activeDays, k: data.totals.longestStreak || 0,
     b: data.biggestDay?.prompts || 0, i: data.receipts.interrupts, o: Math.round(late / hrSum * 100), u: data.value.usd, c: code,
+    // night-shift league: prompts per local hour of the day, 0 to 23. Counts only, no times of day of any single prompt.
+    z: Array.from({ length: 24 }, (_, h) => hrs[h] || 0),
   };
   data.duelCode = 'CW1:' + Buffer.from(JSON.stringify(duel), 'utf8').toString('base64url');
 }

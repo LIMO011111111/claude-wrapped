@@ -93,6 +93,13 @@ Claude Code deletes sessions older than 30 days by default. To keep a whole year
 { "cleanupPeriodDays": 400 }
 ```
 
+## What this fork changes
+
+- **Resumed and forked sessions count once.** Claude Code copies the old history into a new `.jsonl` file when you resume or fork a session, so the original tool counted those lines again. Every line carries a `uuid`. A first pass gives each `uuid` to one owner file (the first in sorted path order), and the scan skips lines a file does not own. This covers prompts, replies, tool calls, lines written, commits, pushes, subagents, skills, slash commands, receipts, tokens, active time, the heat map and per-project numbers. Lines without a `uuid` count as before. On one machine the files held 94,561 `tool_use` blocks but only 80,578 distinct ids; after the change the tool calls total about 80,600 (the exact figure moves a little because live sessions keep growing). The first pass adds a few seconds.
+- **Cowork gets its own block.** In the claude.ai export, a conversation with a non-empty `computer_folders` list is a Cowork session. Cowork still feeds the shared totals (prompts, hours, heat map), but it is no longer counted as a chat. The JSON has a new `cowork` object next to `chat` (sessions, prompts, tool calls, active hours, first and last day, busiest day, top five folder names, last path segment only; `null` without Cowork). `chat` counts only normal chats and now also has `prompts` and `toolCalls`. A Cowork slide is shown only when there are Cowork sessions; the share card is unchanged.
+- **Typed slash commands count as skills, and plugin families are grouped.** A skill reaches the log either as a `Skill` tool call or as a command you typed. Both are counted. Skills of a plugin that repeats its own name (`egm:egm-review`, `egm:egm-draft`) are grouped as one family (`egm`), together with `egm-...` commands. The JSON keeps the breakdown in `skillParts` and the tool-only list in `skillsToolOnly`.
+- **Project hours are clock time.** A project's hours are the minutes in which any of its sessions was active, so sessions running side by side count once, the same way as the yearly total. The summed Claude time is still in the JSON as `summedHours`.
+
 ## License
 
 MIT. The AIS logo in `assets/` is a trademark of AI Automation Society and isn't covered by the license.

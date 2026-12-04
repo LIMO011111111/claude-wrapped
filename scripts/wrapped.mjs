@@ -65,10 +65,28 @@ groups.sort((a, b) => b.size - a.size);
 for (const g of groups) { const b = buckets.reduce((m, x) => (x.size < m.size ? x : m)); b.files.push(...g.files.map(f => f.p)); b.size += g.size; }
 
 const t0 = Date.now();
+// Pass 1: every line id (uuid) gets one owner file, the first in sorted path order. A resumed or
+// forked session copies the old history into a new file; only the owner counts those lines.
+const allFiles = groups.flatMap(g => g.files.map(f => f.p)).sort();
+const rank = new Map(allFiles.map((f, i) => [f, i]));
+const idParts = await Promise.all(buckets.filter(b => b.files.length).map(b => new Promise((resolve, reject) => {
+  const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR, mode: 'uuids' } });
+  w.on('message', m => { if (m.ids) resolve(m.ids); });
+  w.on('error', reject);
+})));
+const idsByFile = Object.assign({}, ...idParts);
+const owner = new Map(); // uuid -> rank of the owning file
+for (const f of allFiles) for (const u of idsByFile[f] || []) if (!owner.has(u)) owner.set(u, rank.get(f));
+const skipByFile = {}; let copiedLines = 0;
+for (const f of allFiles) { const r = rank.get(f), sk = (idsByFile[f] || []).filter(u => owner.get(u) !== r); if (sk.length) { skipByFile[f] = sk; copiedLines += sk.length; } }
+owner.clear();
+if (totalFiles) log(`  ${copiedLines.toLocaleString()} copied lines from resumed or forked sessions are counted once (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+
 let doneFiles = 0, lastPct = 0;
 const wall = new Uint8Array(367 * 1440);
 const parts = await Promise.all(buckets.filter(b => b.files.length).map(b => new Promise((resolve, reject) => {
-  const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR } });
+  const skip = {}; for (const f of b.files) if (skipByFile[f]) skip[f] = skipByFile[f];
+  const w = new Worker(path.join(HERE, 'scan-worker.mjs'), { workerData: { files: b.files, year: YEAR, skip } });
   w.on('message', m => {
     if (m.progress) {
       doneFiles++;
@@ -139,12 +157,12 @@ for (const k of Object.keys(A.days)) if (!transcriptDays.has(k)) extraDays++;
 const codeDayKeys = Object.keys(A.days).filter(k => A.days[k].prompts || A.days[k].msgs).sort();
 
 // ---------- claude.ai chat export (optional) ----------
-let chat = null;
+let chat = null, cowork = null;
 if (CHAT) {
   try {
     const t1 = Date.now();
     const r = scanChatExport(CHAT, YEAR);
-    if (!r.chat.conversations) {
+    if (!r.chat.conversations && !r.cowork) {
       // The file was read but nothing in it was usable: say why instead of building an empty chat slide.
       const sn = r.seen, yrs = Object.keys(sn.years).sort().reverse();
       if (!sn.conversations) log(`\nThe chat export has no conversations in it.`);
@@ -158,8 +176,8 @@ if (CHAT) {
     }
     mergeAgg(A, r.agg);
     for (let i = 0; i < wall.length; i++) wall[i] |= r.minuteMap[i];
-    chat = r.chat;
-    log(`  chat export: ${chat.conversations.toLocaleString()} chats from ${YEAR} read in ${((Date.now() - t1) / 1000).toFixed(1)}s`);
+    chat = r.chat.conversations ? r.chat : null; cowork = r.cowork; // a Cowork-only export has no chat block
+    log(`  chat export: ${r.chat.conversations.toLocaleString()} chats${cowork ? ` and ${cowork.sessions.toLocaleString()} Cowork sessions` : ''} from ${YEAR} read in ${((Date.now() - t1) / 1000).toFixed(1)}s`);
   } catch (e) {
     log(`\nCouldn't read the chat export: ${e.message}`);
     if (!totalFiles) process.exit(2);
@@ -226,9 +244,16 @@ const medianSession = sortedLens.length ? sortedLens[Math.floor(sortedLens.lengt
 const projMap = {};
 for (const s of sessionsMain) {
   const name = s.project || 'unknown';
-  const p = (projMap[name] ||= { name, minutes: 0, sessions: 0, prompts: 0 });
-  p.minutes += s.activeMin; p.sessions++; p.prompts += s.prompts;
+  const p = (projMap[name] ||= { name, minutes: 0, summedMinutes: 0, sessions: 0, prompts: 0, map: new Uint8Array(wall.length) });
+  p.summedMinutes += s.activeMin; p.sessions++; p.prompts += s.prompts;
+  // local change: project hours are wall-clock, like the yearly total. Sessions running side
+  // by side in one project count once. The original added every session up, so one project
+  // could show more hours than the whole year.
+  const sp = s.spans || [];
+  if (!sp.length) p.extra = (p.extra || 0) + s.activeMin; // e.g. chats from an export
+  for (let i = 0; i < sp.length; i += 2) for (let m = Math.max(0, sp[i]); m <= Math.min(wall.length - 1, sp[i + 1]); m++) p.map[m] = 1;
 }
+for (const p of Object.values(projMap)) { let n = 0; for (let i = 0; i < p.map.length; i++) n += p.map[i]; p.minutes = n + (p.extra || 0); delete p.map; }
 const projects = Object.values(projMap).sort((a, b) => b.minutes - a.minutes || b.prompts - a.prompts);
 const caseMap = {};
 for (const s of sessionsMain) { const c = (caseMap[s.cat] ||= { name: s.cat, sessions: 0, prompts: 0 }); c.sessions++; c.prompts += s.prompts; }
@@ -332,6 +357,26 @@ const yearStart = `${YEAR}-01-01`;
 const codeFirstDay = codeDayKeys[0] || null;
 const coverageGap = codeFirstDay ? Math.round((new Date(codeFirstDay) - new Date(yearStart)) / 864e5) : 0;
 
+// ---------- skills (local change, 04.12.2026) ----------
+// A skill reaches the log two ways: Claude calls the Skill tool, or the user types it as a
+// slash command. The original counted only the first, so typed skills never showed up.
+// Both are added here. Skills of a plugin that repeats its own name ("egm:egm-review",
+// "egm:egm-draft") are grouped as one family ("egm"), together with "<family>-…" commands.
+const NOT_A_SKILL = new Set(['reload-plugins', 'autocompact', 'mods', 'agent-list']);
+const famOf = n => { const m = /^([\w-]+):\1-/.exec(n); return m ? m[1] : null; };
+const skillSources = [A.skills || {}, A.slash || {}];
+const families = new Set();
+for (const src of skillSources) for (const n of Object.keys(src)) { const f = famOf(n); if (f) families.add(f); }
+const skillAll = {}, skillParts = {};
+for (const src of skillSources) for (const [n, c] of Object.entries(src)) {
+  if (NOT_A_SKILL.has(n)) continue;
+  let f = famOf(n);
+  if (!f) for (const fam of families) if (n.startsWith(fam + '-')) f = fam;
+  const key = f || n;
+  skillAll[key] = (skillAll[key] || 0) + c;
+  if (f) { (skillParts[f] ||= {}); skillParts[f][n] = (skillParts[f][n] || 0) + c; }
+}
+
 const data = {
   version: 1, year: YEAR, name, generatedAt: new Date().toISOString(),
   coverage: { firstDay, lastDay: activeDayKeys.at(-1) || null, codeFirstDay, partial: coverageGap > 20, fromHistoryDays: extraDays, files: totalFiles, chat: !!chat },
@@ -346,10 +391,11 @@ const data = {
     chats: chat?.conversations || 0, codeSessions: sessionsMain.filter(s => s.entry !== 'claude.ai').length,
   },
   chat,
+  cowork,
   value: { usd: Math.round(usd), perActiveDay: Math.round(perDay * 100) / 100, topPct, benchmark: 'Anthropic: about $13 per developer per active day, under $30 for 90% of users' },
   models: models.slice(0, 6),
-  projects: projects.slice(0, 5).map(p => ({ name: p.name, hours: Math.round(p.minutes / 6) / 10, sessions: p.sessions, prompts: p.prompts })),
-  skills: top(A.skills, 5), slash: top(A.slash, 5), tools: top(A.tools, 8),
+  projects: projects.slice(0, 5).map(p => ({ name: p.name, hours: Math.round(p.minutes / 6) / 10, summedHours: Math.round(p.summedMinutes / 6) / 10, sessions: p.sessions, prompts: p.prompts })),
+  skills: top(skillAll, 5), skillParts, skillsToolOnly: top(A.skills, 5), slash: top(A.slash, 5), tools: top(A.tools, 8),
   mcp: top(Object.fromEntries(Object.entries(A.mcp || {}).filter(([k]) => !/^[0-9a-f]{8}-[0-9a-f]{4}/i.test(k))), 5), agentTypes: top(A.agentTypes, 5),
   langs, useCases: useCases.slice(0, 8),
   clock: { hours: A.hours, peakHour, peakLabel: fmtHour(peakHour), label: clockLabel }, weekdays: A.weekdays,
@@ -387,6 +433,7 @@ fs.writeFileSync(htmlPath, html);
 const t = data.totals;
 log('');
 log(`Done. ${t.prompts.toLocaleString()} prompts, ${t.activeHours.toLocaleString()} hours, ${t.activeDays} active days, top model ${models[0]?.name || 'n/a'}, personality ${persona.name}.`);
+if (cowork) log(`Cowork: ${cowork.sessions.toLocaleString()} sessions, ${cowork.prompts.toLocaleString()} prompts, ${cowork.toolCalls.toLocaleString()} tool calls, ${cowork.activeHours} hours.`);
 if (chat) log(`Claude app: ${chat.conversations.toLocaleString()} chats, ${chat.messages.toLocaleString()} messages, ${chat.artifacts} artifacts.`);
 if (data.coverage.partial) log(`Note: your Claude Code history starts ${codeFirstDay}. Claude Code deletes transcripts after 30 days unless cleanupPeriodDays is raised.`);
 console.log(htmlPath);

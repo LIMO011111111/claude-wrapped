@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { GAP_CAP_MS, categorize, dayKey, inc, wordCount, newAgg, scorePrompt, scoreReply } from './common.mjs';
 
-const { files, year } = workerData;
+const { files, year, mode, skip } = workerData; // mode 'uuids': list line ids only; otherwise full scan, skipping lines owned by another file
 
 const LANGS = {
   ts: 'TypeScript', tsx: 'TypeScript', js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
@@ -61,37 +61,8 @@ function humanText(content) {
   return human.length ? human.join('\n') : null;
 }
 
-function processFile(file) {
-  const isSub = /[\\/]subagents[\\/]/.test(file);
-  const sessionId = path.basename(file, '.jsonl');
-  const project = file.split(/[\\/]projects[\\/]/)[1]?.split(/[\\/]/)[0] || 'unknown';
-  let stat;
-  try { stat = fs.statSync(file); } catch { return; }
-  A.files++; A.bytes += stat.size;
-  if (isSub) A.subagentFiles++;
-
-  const S = {
-    id: sessionId, project, cwd: null, start: 0, end: 0, activeMs: 0, prompts: 0, msgs: 0, tokens: 0,
-    entry: null, text: '', textPrompts: 0, last: 0, days: new Set(), firstDay: null,
-  };
-
-  const touch = (ts, kind) => {
-    if (!ts) return;
-    const d = new Date(ts);
-    if (d.getFullYear() !== year) return false;
-    if (!S.start || ts < S.start) S.start = ts;
-    if (ts > S.end) S.end = ts;
-    if (S.last && ts > S.last) {
-      const gap = ts - S.last;
-      const add = Math.min(gap, GAP_CAP_MS);
-      S.activeMs += add;
-      if (!isSub) { day(dayKey(d)).minutes += add / 60000; markMinutes(ts - add, ts); }
-    }
-    if (ts > S.last) S.last = ts;
-    if (!isSub && kind) S.days.add(dayKey(d));
-    return true;
-  };
-
+// Calls cb(lineBuffer) for every non-empty line of a file (4 MB chunks, lines may span chunks).
+function readLines(file, cb) {
   const fd = fs.openSync(file, 'r');
   const CHUNK = 1 << 22;
   const buf = Buffer.allocUnsafe(CHUNK);
@@ -108,12 +79,70 @@ function processFile(file) {
       for (;;) {
         const nl = data.indexOf(10, start);
         if (nl === -1) { carry = Buffer.from(data.subarray(start)); break; }
-        if (nl > start) handleLine(data.subarray(start, nl), S, isSub, touch);
+        if (nl > start) cb(data.subarray(start, nl));
         start = nl + 1;
       }
     }
-    if (carry && carry.length) handleLine(carry, S, isSub, touch);
+    if (carry && carry.length) cb(carry);
   } finally { fs.closeSync(fd); }
+}
+
+const PREFIX = Buffer.from('{"type":"');
+const UUID_KEY = Buffer.from('"uuid":"');
+// Metadata lines start with {"type":"<kind>" and are not messages: only user/assistant lines count.
+function isMessageLine(line) {
+  if (line.length > 12 && line.compare(PREFIX, 0, PREFIX.length, 0, PREFIX.length) === 0) {
+    const head = line.subarray(9, 24).toString('latin1');
+    return head.startsWith('user"') || head.startsWith('assistant"');
+  }
+  return true;
+}
+// The line's own uuid is the last "uuid":" in it (it follows the message body). null when there is none.
+function lineUuid(line) {
+  const i = line.lastIndexOf(UUID_KEY);
+  return i === -1 ? null : line.toString('latin1', i + 8, i + 44);
+}
+
+function processFile(file) {
+  const isSub = /[\\/]subagents[\\/]/.test(file);
+  const sessionId = path.basename(file, '.jsonl');
+  const project = file.split(/[\\/]projects[\\/]/)[1]?.split(/[\\/]/)[0] || 'unknown';
+  let stat;
+  try { stat = fs.statSync(file); } catch { return; }
+  A.files++; A.bytes += stat.size;
+  if (isSub) A.subagentFiles++;
+
+  const S = {
+    id: sessionId, project, cwd: null, start: 0, end: 0, activeMs: 0, prompts: 0, msgs: 0, tokens: 0,
+    entry: null, text: '', textPrompts: 0, last: 0, days: new Set(), firstDay: null, spans: [],
+  };
+
+  const touch = (ts, kind) => {
+    if (!ts) return;
+    const d = new Date(ts);
+    if (d.getFullYear() !== year) return false;
+    if (!S.start || ts < S.start) S.start = ts;
+    if (ts > S.end) S.end = ts;
+    if (S.last && ts > S.last) {
+      const gap = ts - S.last;
+      const add = Math.min(gap, GAP_CAP_MS);
+      S.activeMs += add;
+      if (!isSub) {
+        day(dayKey(d)).minutes += add / 60000; markMinutes(ts - add, ts);
+        // local change: remember this session's active minute ranges so project hours can be
+        // counted the same way as the yearly total (overlapping sessions count once)
+        const m0 = Math.floor((ts - add - YEAR_START) / 60000), m1 = Math.floor((ts - YEAR_START) / 60000);
+        const n = S.spans.length;
+        if (n && m0 <= S.spans[n - 1] + 1) S.spans[n - 1] = Math.max(S.spans[n - 1], m1); else S.spans.push(m0, m1);
+      }
+    }
+    if (ts > S.last) S.last = ts;
+    if (!isSub && kind) S.days.add(dayKey(d));
+    return true;
+  };
+
+  const skipSet = skip?.[file] ? new Set(skip[file]) : null; // lines another file owns (copied history)
+  readLines(file, line => handleLine(line, S, isSub, touch, skipSet));
 
   if (isSub || !S.start) return;
   // Session summary
@@ -123,18 +152,14 @@ function processFile(file) {
   A.sessions.push({
     project: projectName(S.cwd) || S.project, cwd: S.cwd, start: S.start, end: S.end,
     activeMin: Math.round(S.activeMs / 60000), prompts: S.prompts, msgs: S.msgs, tokens: S.tokens,
-    entry: S.entry, cat, weekday: sd.getDay(),
+    entry: S.entry, cat, weekday: sd.getDay(), spans: S.spans,
   });
 }
 
-const PREFIX = Buffer.from('{"type":"');
-
-function handleLine(line, S, isSub, touch) {
-  // Fast skip: metadata lines start with {"type":"<kind>" and are not messages.
-  if (line.length > 12 && line.compare(PREFIX, 0, PREFIX.length, 0, PREFIX.length) === 0) {
-    const head = line.subarray(9, 24).toString('latin1');
-    if (!head.startsWith('user"') && !head.startsWith('assistant"')) return;
-  }
+function handleLine(line, S, isSub, touch, skipSet) {
+  if (!isMessageLine(line)) return;
+  // Copied history (resumed or forked sessions): another file owns this line, so it is not counted here.
+  if (skipSet) { const u = lineUuid(line); if (u && skipSet.has(u)) return; }
   const s = line.toString('utf8');
   // User lines that carry tool results can be huge; only their timestamp matters.
   if (s.includes('"tool_result"') && !s.includes('"type":"assistant"')) {
@@ -250,9 +275,19 @@ function handleLine(line, S, isSub, touch) {
   if (!A.longestPrompt || words > A.longestPrompt.words) A.longestPrompt = { ts, words };
 }
 
-for (const f of files) {
-  try { processFile(f); } catch (e) { /* skip unreadable file */ }
-  parentPort.postMessage({ progress: 1 });
+if (mode === 'uuids') {
+  // First pass: report the line ids of each file, so the main thread can give every id one owner file.
+  const ids = {};
+  for (const f of files) {
+    const list = ids[f] = [];
+    try { readLines(f, line => { if (!isMessageLine(line)) return; const u = lineUuid(line); if (u) list.push(u); }); } catch (e) { /* skip unreadable file */ }
+  }
+  parentPort.postMessage({ ids });
+} else {
+  for (const f of files) {
+    try { processFile(f); } catch (e) { /* skip unreadable file */ }
+    parentPort.postMessage({ progress: 1 });
+  }
+  A.filesTouched = fileSet.size; // only the count leaves the worker, never the paths
+  parentPort.postMessage({ done: A, minuteMap });
 }
-A.filesTouched = fileSet.size; // only the count leaves the worker, never the paths
-parentPort.postMessage({ done: A, minuteMap });

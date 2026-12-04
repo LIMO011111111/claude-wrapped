@@ -464,6 +464,28 @@ if (CH && CH.conversations) {
     </div>` });
 }
 
+// 10c. Cowork (only with a claude.ai export that has Cowork sessions)
+const CW = D.cowork || null;
+if (CW && CW.sessions > 0) {
+  const folders = (CW.topFolders || []).slice(0, 5);
+  add({ id: 'cowork', theme: 'sky', dur: 9000, energy: 3, html: () => `
+    ${shapes([{k:'flower',x:68,y:10,w:40,c:'#6C4BFF',t:20}])}
+    <div class="content">
+      <div class="kicker a" style="--d:.1s">In Cowork</div>
+      <div class="h2 a mt1" style="--d:.2s">You ran</div>
+      <div class="big a" style="--d:.35s;font-size:${bigSize(fmt(CW.sessions), 34)}cqw" data-count="${CW.sessions}">0</div>
+      <div class="h2 a" style="--d:.5s">${CW.sessions === 1 ? 'Cowork session' : 'Cowork sessions'}.</div>
+      <div class="tiles mt3">
+        <div class="tile pop" style="--d:.9s;background:#161412;color:#FFF6EA"><b data-count="${CW.prompts}">0</b><span>prompts you gave it</span></div>
+        <div class="tile pop" style="--d:1.05s;background:#E2653A;color:#161412"><b data-count="${CW.toolCalls}">0</b><span>tool calls on your computer</span></div>
+        ${CW.activeHours ? `<div class="tile pop" style="--d:1.2s;background:#6C4BFF;color:#FFF8EE"><b data-count="${CW.activeHours}">0</b><span>${CW.activeHours === 1 ? 'hour' : 'hours'} of active work</span></div>` : ''}
+      </div>
+      <div class="spacer"></div>
+      ${folders.length ? `<div class="kicker a" style="--d:1.5s">Folders you worked in</div>
+      <div class="rank mt1">${folders.map((f, i) => `<div class="row slideL" style="--d:${1.6 + i*.15}s"><span class="n">${i+1}</span><span class="t"><b>${esc(f.name)}</b><small>${plural(f.sessions, 'session')}</small></span></div>`).join('')}</div>` : ''}
+    </div>` });
+}
+
 // 11. Skills on repeat (or slash commands)
 {
   const list = (D.skills || []).length ? D.skills : (D.slash || []);

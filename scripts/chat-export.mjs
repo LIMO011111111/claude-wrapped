@@ -97,11 +97,16 @@ export function scanChatExport(input, year) {
   const A = newAgg();
   const YEAR_START = new Date(year, 0, 1).getTime();
   const minuteMap = new Uint8Array(367 * 1440);
-  const mark = (from, to) => { const a = Math.max(0, Math.floor((from - YEAR_START) / 60000)), b = Math.min(minuteMap.length - 1, Math.floor((to - YEAR_START) / 60000)); for (let i = a; i <= b; i++) minuteMap[i] = 1; };
+  const cowMap = new Uint8Array(367 * 1440); // same minute slots, Cowork conversations only
+  const markIn = (map, from, to) => { const a = Math.max(0, Math.floor((from - YEAR_START) / 60000)), b = Math.min(map.length - 1, Math.floor((to - YEAR_START) / 60000)); for (let i = a; i <= b; i++) map[i] = 1; };
   const day = k => (A.days[k] ||= { prompts: 0, msgs: 0, minutes: 0, tokens: 0, sessions: 0 });
   // What the file held, so a format we don't recognise is reported instead of read as zero.
   const seen = { conversations: 0, messages: 0, inYear: 0, years: {}, convKeys: null, msgKeys: null };
-  const chat = { conversations: 0, messages: 0, artifacts: 0, attachments: 0, webSearches: 0, projects: 0, longest: null, firstDay: null, lastDay: null };
+  const chat = { conversations: 0, messages: 0, prompts: 0, toolCalls: 0, artifacts: 0, attachments: 0, webSearches: 0, projects: 0, longest: null, firstDay: null, lastDay: null };
+  // Cowork sessions are conversations with a non-empty computer_folders list. They feed the shared aggregate like any
+  // chat, but are counted in their own block, not in "chat".
+  const cow = { sessions: 0, prompts: 0, toolCalls: 0, activeMin: 0, dayPrompts: {}, folders: {} };
+  const chatDays = new Set();
 
   for (const conv of list) {
     if (!conv || typeof conv !== 'object') continue;
@@ -115,6 +120,10 @@ export function scanChatExport(input, year) {
     const msgs = all.filter(x => new Date(x.ts).getFullYear() === year).sort((a, b) => a.ts - b.ts);
     seen.inYear += msgs.length;
     if (!msgs.length) continue;
+    const isCow = Array.isArray(conv.computer_folders) && conv.computer_folders.length > 0;
+    const map = isCow ? cowMap : null;
+    const mark = (from, to) => { markIn(minuteMap, from, to); if (map) markIn(map, from, to); };
+    let tools = 0;
     const S = { start: msgs[0].ts, end: msgs.at(-1).ts, activeMs: 0, prompts: 0, msgs: 0, text: '', textPrompts: 0, days: new Set() };
     let last = 0;
     for (const { m, ts } of msgs) {
@@ -127,18 +136,21 @@ export function scanChatExport(input, year) {
       const text = messageText(m).trim();
       for (const b of Array.isArray(m.content) ? m.content : []) {
         if (b?.type !== 'tool_use') continue;
-        if (/artifact/i.test(b.name || '') && (b.input?.command || 'create') === 'create') chat.artifacts++;
-        if (/web_search/i.test(b.name || '')) { chat.webSearches++; A.webSearches++; }
+        tools++;
+        if (/artifact/i.test(b.name || '') && (b.input?.command || 'create') === 'create' && !isCow) chat.artifacts++;
+        if (/web_search/i.test(b.name || '')) { if (!isCow) chat.webSearches++; A.webSearches++; }
       }
-      chat.attachments += (m.attachments?.length || 0) + (m.files?.length || 0);
+      if (!isCow) chat.attachments += (m.attachments?.length || 0) + (m.files?.length || 0);
       const model = m.model || conv.model;
       if (sender === 'assistant') {
-        chat.messages++; S.msgs++; A.assistantTurns++; day(dk).msgs++;
+        if (!isCow) chat.messages++;
+        S.msgs++; A.assistantTurns++; day(dk).msgs++;
         if (text) scoreReply(A, text);
         if (typeof model === 'string' && model) (A.models[model] ||= { msgs: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }).msgs++;
       } else if (sender === 'human' || sender === 'user') {
-        chat.messages++;
+        if (!isCow) chat.messages++;
         if (!text) continue;
+        if (isCow) cow.dayPrompts[dk] = (cow.dayPrompts[dk] || 0) + 1; else chat.prompts++;
         A.prompts++; S.prompts++; day(dk).prompts++;
         A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
         inc(A.entrypoints, 'claude.ai');
@@ -149,17 +161,42 @@ export function scanChatExport(input, year) {
       }
     }
     if (!S.prompts) continue;
-    chat.conversations++;
     for (const k of S.days) day(k).sessions++;
-    if (!chat.longest || msgs.length > chat.longest.messages)
-      chat.longest = { name: String(conv.name || '').trim().slice(0, 80) || 'Untitled chat', messages: msgs.length, date: dayKey(new Date(S.start)) };
+    if (isCow) {
+      cow.sessions++; cow.toolCalls += tools;
+      cow.prompts += S.prompts;
+      // folder name = last path segment only; a folder counts once per session
+      const names = new Set();
+      for (const it of conv.computer_folders) for (const f of Array.isArray(it?.folders) ? it.folders : []) {
+        const n = String(f).split(/[\\/]/).filter(Boolean).pop();
+        if (n) names.add(n);
+      }
+      for (const n of names) inc(cow.folders, n);
+    } else {
+      chat.conversations++; chat.toolCalls += tools;
+      for (const k of S.days) chatDays.add(k);
+      if (!chat.longest || msgs.length > chat.longest.messages)
+        chat.longest = { name: String(conv.name || '').trim().slice(0, 80) || 'Untitled chat', messages: msgs.length, date: dayKey(new Date(S.start)) };
+    }
     A.sessions.push({
       project: CHAT_PROJECT, cwd: null, start: S.start, end: S.end, activeMin: Math.round(S.activeMs / 60000),
       prompts: S.prompts, msgs: S.msgs, tokens: 0, entry: 'claude.ai', cat: categorize(S.text), weekday: new Date(S.start).getDay(),
     });
   }
-  const dayKeys = Object.keys(A.days).sort();
+  const dayKeys = [...chatDays].sort();
   chat.firstDay = dayKeys[0] || null; chat.lastDay = dayKeys.at(-1) || null;
   if (Array.isArray(projects)) chat.projects = projects.filter(p => !p?.created_at || new Date(p.created_at).getFullYear() === year).length;
-  return { agg: A, minuteMap, chat, seen };
+  let cowork = null;
+  if (cow.sessions) {
+    let cowMin = 0; for (let i = 0; i < cowMap.length; i++) cowMin += cowMap[i];
+    const cd = Object.keys(cow.dayPrompts).sort();
+    const busy = cd.reduce((b, k) => (!b || cow.dayPrompts[k] > cow.dayPrompts[b] ? k : b), null);
+    cowork = {
+      sessions: cow.sessions, prompts: cow.prompts, toolCalls: cow.toolCalls, activeHours: Math.round(cowMin / 60),
+      firstDay: cd[0] || null, lastDay: cd.at(-1) || null,
+      busiestDay: busy ? { date: busy, prompts: cow.dayPrompts[busy] } : null,
+      topFolders: Object.entries(cow.folders).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, sessions]) => ({ name, sessions })),
+    };
+  }
+  return { agg: A, minuteMap, chat, cowork, seen };
 }

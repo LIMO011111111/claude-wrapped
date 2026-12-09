@@ -146,6 +146,20 @@ tfoot td { font-family: var(--display); font-weight: 800; font-size: 20px; borde
 .btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px var(--fg); }
 .btn:focus-visible, .tc:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid var(--hi); outline-offset: 3px; }
 .quizrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* roast mode (09.12.2026): a caption bar at the bottom while Claude reads, and a button that is always in reach */
+.cap { position: fixed; z-index: 30; inset: auto 0 0; display: flex; justify-content: center; pointer-events: none;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 14px) max(16px, env(safe-area-inset-left, 0px));
+  background: linear-gradient(transparent, var(--stage) 45%); }
+.cap > div { --bg: var(--paper); --fg: var(--ink); --hi: var(--tomato); pointer-events: auto; width: 100%; max-width: 560px; background: var(--bg); color: var(--fg);
+  border-radius: 18px; padding: 12px 12px 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
+.cap p { font: 600 15px/1.35 var(--body); max-width: none; margin: 0; }
+.cap .kicker { display: block; font-size: 10.5px; margin-bottom: 4px; }
+.cap .btn, .roast-fab, .roast-row .btn { min-height: 44px; }
+.roast-row { margin-top: 18px; }
+.roast-fab { --bg: var(--ink); --hi: var(--tomato); position: fixed; z-index: 29; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 16px);
+  font: 700 15px/1 var(--body); background: var(--tomato); color: #fff; border: 0; border-radius: 999px; padding: 14px 20px; cursor: pointer; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
+.roast-fab:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+@media print { .cap, .roast-fab, .roast-row { display: none !important; } }
 .msg { font-family: var(--mono); font-size: 12.5px; min-height: 1.4em; overflow-wrap: anywhere; }
 .guess h2, .guess .big, .guess .big ~ * { filter: blur(15px); pointer-events: none; user-select: none; }
 
@@ -882,6 +896,151 @@ var D = /*__WRAPPED_DATA__*/null;
     var f = el('p', 'note');
     f.appendChild(document.createTextNode('An unofficial fan project, not affiliated with Anthropic or Spotify. Built on the open source tool claude-wrapped by Nate Herk, MIT licence. Everything on this page was computed on your own computer.'));
     reel.appendChild(f);
+  })();
+
+  /* ---------- roast mode (09.12.2026) ----------
+     Claude reads one dry line per card and the page scrolls along. The lines are written from the numbers
+     in D, in English and German, so every user gets a roast of their own year. Nothing is sent anywhere:
+     the voice is the browser's own speech; without one the lines step through as text. Starts only from a click. */
+  (function () {
+    var lang = /^de/i.test(navigator.language || '') ? 'de' : 'en';
+    var has = function (key) { return !!document.querySelector('[data-card="' + key + '"]'); };
+    var nf = function (v) { return Math.round(num(v)).toLocaleString(lang === 'de' ? 'de-DE' : 'en-US'); };
+    var who = D.name ? String(D.name) : '';
+    var cut = function (t, n) { t = String(t || ''); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + ' ...' : t; };
+    /* each row: card key, English line, German line. A row is only kept when its card exists and its numbers do. */
+    function lines() {
+      var L = [], row = function (ok, key, en, de) { if (ok && has(key)) L.push([key, lang === 'de' ? de : en]); };
+      var H = num(T.activeHours), bd = D.biggestDay || {}, rp = (D.repeats || [])[0], PEr = D.personality || {};
+      var fp = D.firstPrompt && D.firstPrompt.text, night = num(D.nightShare), owed = num(R.please) - num(R.thanks);
+      row(actionsAll > 0, 'cover',
+        (who ? who + "'s" : 'Your') + ' year with Claude. ' + nf(actionsAll) + ' actions. Claude did the work. ' + (who || 'You') + ' did the approving.',
+        (who ? who + 's' : 'Dein') + ' Jahr mit Claude. ' + nf(actionsAll) + ' Aktionen. Claude hat gearbeitet. ' + (who || 'Du') + (who ? ' hat' : ' hast') + ' genehmigt.');
+      row(fp, 'first',
+        'Your first message was: ' + cut(fp, 90) + '. ' + nf(T.prompts) + ' messages later, the questions have not stopped.',
+        'Deine erste Nachricht war: ' + cut(fp, 90) + '. ' + nf(T.prompts) + ' Nachrichten später ist immer noch nicht alles geklärt.');
+      row(H >= 40, 'hours',
+        nf(H) + ' hours with Claude. That is ' + nf(H / 40) + ' working weeks, and nobody filed for overtime.',
+        nf(H) + ' Stunden mit Claude. Das sind ' + nf(H / 40) + ' Arbeitswochen, und niemand hat Überstunden aufgeschrieben.');
+      row(num(bd.sessions) > 1 && num(bd.hours) > 0, 'day',
+        'On your biggest day you ran ' + nf(bd.sessions) + ' sessions, for ' + nf(bd.hours) + ' hours. Your sleep tracker has questions.',
+        'An deinem größten Tag liefen ' + nf(bd.sessions) + ' Sitzungen, ' + nf(bd.hours) + ' Stunden lang. Dein Schlaftracker hat Fragen.');
+      row(num(T.longestStreak) >= 5, 'months',
+        'A ' + nf(T.longestStreak) + ' day streak. Your gym would kill for that kind of loyalty.',
+        nf(T.longestStreak) + ' Tage am Stück. Von so viel Treue träumt dein Fitnessstudio.');
+      row(night >= 20, 'clock',
+        nf(night) + ' percent of your messages came after eleven at night. Calling you a night owl is unfair to owls.',
+        nf(night) + ' Prozent deiner Nachrichten kamen nach elf Uhr abends. Nachteule wäre eine Beleidigung für Eulen.');
+      row(night < 20 && D.clock && D.clock.peakLabel, 'clock',
+        'You peak at ' + (D.clock && D.clock.peakLabel) + ', every day. Claude sets its watch by you.',
+        'Dein Höhepunkt ist jeden Tag um ' + num(D.clock && D.clock.peakHour) + ' Uhr. Claude stellt seine Uhr nach dir.');
+      row(rp && num(rp.count) > 2, 'tracks',
+        'Most played track of the year: ' + (rp && rp.text) + '. ' + nf(rp && rp.count) + ' plays. A person of few words.',
+        'Meistgespielter Titel des Jahres: ' + (rp && rp.text) + '. ' + nf(rp && rp.count) + ' Mal. Ein Mensch weniger Worte.');
+      row(num(F.toolErrors) > 0, 'fail',
+        nf(F.toolErrors) + ' failed actions and ' + nf(F.hardResets) + ' hard resets. You typed try again ' + nf(F.retries) + ' times. Teamwork.',
+        nf(F.toolErrors) + ' gescheiterte Aktionen und ' + nf(F.hardResets) + ' harte Zurücksetzungen. ' + nf(F.retries) + ' Mal hast du geschrieben: versuch es noch einmal. Teamarbeit.');
+      row(num(T.subagents) > 10, 'pack',
+        nf(T.subagents) + ' helper agents. You did not build a team this year. You spawned one.',
+        nf(T.subagents) + ' Hilfsagenten. Du hast dieses Jahr kein Team aufgebaut. Du hast eins erzeugt.');
+      row(num(T.tokens) > 1e6, 'models',
+        nf(num(T.tokens) / 1e6) + ' million tokens. That is a lot of rereading.',
+        nf(num(T.tokens) / 1e6) + ' Millionen Tokens. Das ist sehr viel Wiederlesen.');
+      row(D.value && num(D.value.usd) > 0, 'receipt',
+        nf(D.value && D.value.usd) + ' dollars at list price. You said please ' + nf(R.please) + ' times and thanks ' + nf(R.thanks) + ' times.' + (owed > 0 ? ' Claude is still waiting on ' + nf(owed) + ' thank yous.' : ' Claude noticed.'),
+        nf(D.value && D.value.usd) + ' Dollar zum Listenpreis. ' + nf(R.please) + ' Mal bitte, ' + nf(R.thanks) + ' Mal danke.' + (owed > 0 ? ' Claude wartet noch auf ' + nf(owed) + ' Dankeschön.' : ' Claude hat es bemerkt.'));
+      row(num(D.bashCommands) > 0, 'terminal',
+        nf(D.bashCommands) + ' shell commands and ' + nf(T.commits) + ' commits. The terminal saw more of you this year than daylight did.',
+        nf(D.bashCommands) + ' Terminal-Befehle und ' + nf(T.commits) + ' Commits. Das Terminal hat dich dieses Jahr öfter gesehen als das Tageslicht.');
+      row(num(A.unattendedHours) >= 1, 'autonomy',
+        'Claude worked ' + nf(A.unattendedHours) + ' hours with nobody watching. Draw your own conclusions.',
+        'Claude hat ' + nf(A.unattendedHours) + ' Stunden gearbeitet, ohne dass jemand zugesehen hat. Zieh deine eigenen Schlüsse.');
+      row(PEr.name, 'type',
+        'Your type: ' + PEr.name + '. That explains a lot.',
+        'Dein Typ: ' + PEr.name + '. Das erklärt einiges.');
+      row(true, 'duel',
+        'Now the duel. Send your code to a friend and find out who is further gone.',
+        'Jetzt das Duell. Schick deinen Code an Freunde und finde heraus, wen es schlimmer erwischt hat.');
+      var lastCard = document.querySelectorAll('.card'); lastCard = lastCard[lastCard.length - 1];
+      if (lastCard) L.push([lastCard.getAttribute('data-card'), lang === 'de' ? 'Das war ' + D.year + '. Nächstes Jahr um dieselbe Zeit. Vielleicht vorher schlafen.' : 'That was ' + D.year + '. Same time next year. Maybe sleep first.']);
+      return L;
+    }
+    var ROAST = lines();
+    if (ROAST.length < 3) return; /* too little data for a roast */
+
+    var TXT = {
+      en: { go: 'Roast my year', read: 'Read my roast', sub: 'Claude reads your year aloud. About two minutes.', fab: 'Roast me', kickS: 'Claude, reading the roast', kickT: 'The roast, line by line', stop: 'Stop', other: 'Deutsch' },
+      de: { go: 'Roaste mein Jahr', read: 'Roast lesen', sub: 'Claude liest dein Jahr laut vor. Etwa zwei Minuten.', fab: 'Roast starten', kickS: 'Claude liest den Roast', kickT: 'Der Roast, Zeile für Zeile', stop: 'Stopp', other: 'English' }
+    };
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var ss = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function' ? window.speechSynthesis : null;
+    var engine = ss ? 'browser' : 'text', run = 0, timer = null, at = 0;
+
+    /* the caption bar, the button on the cover card and the floating button */
+    var cap = el('div', 'cap'), box = el('div'), capP = el('p'), capKick = el('span', 'kicker'), capLine = el('span');
+    var langBtn = el('button', 'btn ghost'), stopBtn = el('button', 'btn');
+    cap.hidden = true; langBtn.type = 'button'; stopBtn.type = 'button';
+    add(capP, capKick, capLine); add(box, capP, langBtn, stopBtn); cap.appendChild(box); document.body.appendChild(cap);
+    var coverRow = el('div', 'quizrow roast-row'), coverBtn = el('button', 'btn'), coverSub = el('span', 'kicker');
+    coverBtn.type = 'button'; add(coverRow, coverBtn, coverSub);
+    var cover = document.querySelector('[data-card="cover"]'); if (cover) cover.appendChild(coverRow);
+    var fab = el('button', 'roast-fab'); fab.type = 'button'; document.body.appendChild(fab);
+
+    function label() {
+      var t = TXT[lang];
+      coverBtn.textContent = engine === 'text' ? t.read : t.go; coverSub.textContent = t.sub; fab.textContent = t.fab;
+      capKick.textContent = engine === 'text' ? t.kickT : t.kickS; stopBtn.textContent = t.stop; langBtn.textContent = t.other;
+      langBtn.setAttribute('lang', lang === 'de' ? 'en' : 'de'); capLine.setAttribute('lang', lang);
+      /* in text mode a screen reader announces each line; with speech it would talk twice */
+      if (engine === 'text') capP.setAttribute('aria-live', 'polite'); else capP.removeAttribute('aria-live');
+    }
+    function playing(on) { cap.hidden = !on; fab.hidden = on; }
+    function focusLine(n) {
+      var line = ROAST[n]; if (!line) return;
+      at = n; capLine.textContent = line[1];
+      var c = document.querySelector('[data-card="' + line[0] + '"]');
+      if (c) c.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }
+    function stopAll() { run++; clearTimeout(timer); if (ss) try { ss.cancel(); } catch (e) {} playing(false); }
+    /* text: one line at a time, long enough to read */
+    function textFrom(n, id) {
+      if (id !== run) return;
+      if (n >= ROAST.length) { playing(false); return; }
+      playing(true); focusLine(n);
+      timer = setTimeout(function () { textFrom(n + 1, id); }, Math.max(3500, ROAST[n][1].split(' ').length * 380));
+    }
+    function toText(n, id) { engine = 'text'; label(); if (ss) try { ss.cancel(); } catch (e) {} textFrom(n, id); }
+    /* browser speech: one line after the other, so caption and scrolling follow; falls back to text if no voice starts */
+    function voice() {
+      var vs = ss.getVoices() || [], re = lang === 'de' ? /^de/i : /^en/i, mine = vs.filter(function (v) { return re.test(v.lang); });
+      return mine.filter(function (v) { return v.localService; })[0] || mine[0] || null;
+    }
+    function speakFrom(n, id) {
+      if (id !== run) return;
+      if (n >= ROAST.length) { playing(false); return; }
+      playing(true); focusLine(n);
+      var u = new SpeechSynthesisUtterance(ROAST[n][1]), v = voice(), started = false;
+      u.lang = v ? v.lang : (lang === 'de' ? 'de-DE' : 'en-GB'); if (v) u.voice = v; u.rate = 1;
+      u.onstart = function () { started = true; };
+      u.onend = function () { if (id === run) speakFrom(n + 1, id); };
+      u.onerror = function (e) { if (id !== run || e.error === 'interrupted' || e.error === 'canceled') return; toText(n, id); };
+      ss.speak(u);
+      setTimeout(function () { if (id === run && !started && !ss.speaking) toText(n, id); }, 3000);
+    }
+    function startAt(n) { stopAll(); var id = run; if (engine === 'browser') speakFrom(n, id); else textFrom(n, id); }
+    coverBtn.addEventListener('click', function () { startAt(0); });
+    fab.addEventListener('click', function () { startAt(0); });
+    stopBtn.addEventListener('click', stopAll);
+    langBtn.addEventListener('click', function () { /* switch language and go on with the same card */
+      var key = ROAST[at] && ROAST[at][0];
+      lang = lang === 'de' ? 'en' : 'de'; ROAST = lines(); label();
+      var n = 0; for (var i = 0; i < ROAST.length; i++) if (ROAST[i][0] === key) { n = i; break; }
+      startAt(n);
+    });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !cap.hidden) stopAll(); });
+    window.addEventListener('pagehide', stopAll);
+    if (ss && ss.getVoices().length === 0 && 'onvoiceschanged' in ss) ss.addEventListener('voiceschanged', function () {}); /* makes some browsers load their voices */
+    label();
   })();
 
   /* ---------- story mode: progress segments follow the cards that exist, the aura takes the colour of the card in view ---------- */

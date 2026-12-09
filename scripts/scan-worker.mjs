@@ -3,7 +3,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
-import { GAP_CAP_MS, categorize, dayKey, inc, wordCount, newAgg, scorePrompt, scoreReply, scoreShape } from './common.mjs';
+import { GAP_CAP_MS, categorize, dayKey, inc, wordCount, newAgg, scorePrompt, scoreReply, scoreShape, isProse, betterFirst } from './common.mjs';
 
 const { files, year, mode, skip } = workerData; // mode 'uuids': list line ids only; otherwise full scan, skipping lines owned by another file
 
@@ -129,6 +129,8 @@ function processFile(file) {
     entry: null, text: '', textPrompts: 0, last: 0, days: new Set(), firstDay: null, spans: [],
     cspans: [], mins: new Set(), lastPrompt: 0, acts: 0, errRun: 0,
     cur: 0, // the time of the message line being read, 0 when it was a typed prompt
+    btn: null,              // labels of the answer buttons Claude offered last (desktop app), or null
+    kids: {}, kidTotal: 0,  // files touched per direct subfolder of the start folder (reads weigh 1, writes 3)
   };
   // minute ranges in which this file was active, lone events included (for the "at once" counts)
   const addC = (m0, m1) => { const n = S.cspans.length; if (n && m0 <= S.cspans[n - 1] + 1) S.cspans[n - 1] = Math.max(S.cspans[n - 1], m1); else S.cspans.push(m0, m1); };
@@ -180,8 +182,12 @@ function processFile(file) {
   const sd = new Date(S.start);
   for (const k of S.days) day(k).sessions++;
   const cat = categorize(S.text);
+  // the subfolder that got most of the file work; the main thread uses it when the start folder
+  // turns out to be a collection folder that holds several projects
+  let sub = null;
+  for (const [name, w] of Object.entries(S.kids)) if (!sub || w > sub.w) sub = { name, w, total: S.kidTotal };
   A.sessions.push({
-    project: projectName(S.cwd) || S.project, cwd: S.cwd, start: S.start, end: S.end,
+    sub, project: projectName(S.cwd) || S.project, cwd: S.cwd, start: S.start, end: S.end,
     activeMin: Math.round(S.activeMs / 60000), prompts: S.prompts, msgs: S.msgs, tokens: S.tokens,
     entry: S.entry, cat, weekday: sd.getDay(), spans: S.spans, kind: 'C', mins: [...S.mins].sort((a, b) => a - b),
   });
@@ -254,6 +260,11 @@ function handleLine(line, S, isSub, touch, skipSet) {
         } else inc(A.tools, name);
         day(dk).actions++;
         if (!isSub && S.lastPrompt) S.acts++;
+        // answer buttons of the desktop app: remember their labels, so a click on one is not taken for a typed prompt
+        if (!isSub && name.endsWith('__wrap_up')) {
+          const acts = Array.isArray(inp.actions) ? inp.actions : [];
+          S.btn = new Set(acts.map(a => String(a?.label || '').toLowerCase().trim()).filter(Boolean));
+        }
         if (name === 'Skill' && inp.skill) inc(A.skills, String(inp.skill).replace(/^\//, ''));
         if ((name === 'Task' || name === 'Agent')) { A.subagentsSpawned++; inc(A.agentTypes, inp.subagent_type || 'general-purpose'); }
         if (name === 'WebFetch') A.webFetches++;
@@ -273,6 +284,15 @@ function handleLine(line, S, isSub, touch, skipSet) {
           const lang = LANGS[ext];
           if (lang) inc(A.langs, lang, name === 'Read' ? 1 : 3);
           if (name !== 'Read') fileHashes.add(fnv(fp));
+          // which direct subfolder of the start folder was worked in (not for worktrees)
+          if (!isSub && S.cwd && !/[\\/]\.claude[\\/]worktrees[\\/]/.test(S.cwd)) {
+            const w = name === 'Read' ? 1 : 3;
+            S.kidTotal += w;
+            if (fp.startsWith(S.cwd + path.sep)) {
+              const rest = fp.slice(S.cwd.length + 1), cut = rest.indexOf(path.sep);
+              if (cut > 0 && !rest.startsWith('.')) inc(S.kids, rest.slice(0, cut), w);
+            }
+          }
         }
         if (name === 'Write' && typeof inp.content === 'string') A.linesWritten += inp.content.split('\n').length;
         if (name === 'Edit' && typeof inp.new_string === 'string') A.linesWritten += inp.new_string.split('\n').length;
@@ -306,6 +326,18 @@ function handleLine(line, S, isSub, touch, skipSet) {
     prompt = args ? args[1].trim() : '';
     if (!prompt) prompt = name;
   } else if (t.startsWith('<')) return; // other system wrappers
+  // 09.12.2026: only typed messages are prompts.
+  // 1. Sent by the app itself or by another session (newer logs say who sent a message).
+  if (!cmd && ((o.origin?.kind && o.origin.kind !== 'human') || o.promptSource === 'system' || o.turnOrigin === 'peer' || o.turnOrigin === 'host_synthetic')) { A.autoPrompts++; return; }
+  // 2. A click on an answer button: the text equals a label Claude offered just before.
+  const offered = S.btn; S.btn = null;
+  if (!cmd && offered && offered.has(t.toLowerCase().replace(/[.!?]+$/, ''))) {
+    A.buttonReplies++;
+    S.cur = 0; promptTs.push(ts); // the human was there: no unattended time across a click
+    if (S.lastPrompt && S.acts > A.maxActsPerPrompt) A.maxActsPerPrompt = S.acts;
+    S.acts = 0; S.lastPrompt = ts;
+    return;
+  }
   // a typed prompt, not an event; slash commands stay events for the unattended count, as in the reference
   if (!cmd && !o.isSidechain) { S.cur = 0; promptTs.push(ts); }
 
@@ -322,7 +354,7 @@ function handleLine(line, S, isSub, touch, skipSet) {
   
   if (S.textPrompts < 3) { S.text += ' ' + prompt.slice(0, 1500); S.textPrompts++; }
   const snippet = prompt.replace(/\s+/g, ' ').slice(0, 160);
-  if (!A.firstPrompt || ts < A.firstPrompt.ts) A.firstPrompt = { ts, text: snippet, project: projectName(S.cwd) };
+  A.firstPrompt = betterFirst(A.firstPrompt, { ts, text: snippet, project: projectName(S.cwd), prose: isProse(prompt) });
   if (!A.longestPrompt || words > A.longestPrompt.words) A.longestPrompt = { ts, words };
 }
 

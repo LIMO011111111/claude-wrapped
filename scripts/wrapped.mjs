@@ -11,6 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import { execSync, spawn } from 'node:child_process';
 import { scanChatExport } from './chat-export.mjs';
+import { isProse, betterFirst } from './common.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.resolve(HERE, '..');
@@ -117,7 +118,7 @@ function mergeAgg(acc, p) {
     else if (typeof v === 'number') acc[k] = (acc[k] || 0) + v;
     else if (Array.isArray(v) && k === 'sessions') acc[k] = (acc[k] || []).concat(v);
     else if (Array.isArray(v)) acc[k] = (acc[k] || new Array(v.length).fill(0)).map((x, i) => x + v[i]);
-    else if (k === 'firstPrompt') { if (v && (!acc[k] || v.ts < acc[k].ts)) acc[k] = v; }
+    else if (k === 'firstPrompt') acc[k] = betterFirst(acc[k], v);
     else if (k === 'longestPrompt') { if (v && (!acc[k] || v.words > acc[k].words)) acc[k] = v; }
     else if (v && typeof v === 'object') {
       acc[k] ||= {};
@@ -155,7 +156,7 @@ try {
     dd.prompts++; A.prompts++; extraPrompts++;
     A.hours[d.getHours()]++; A.weekdays[d.getDay()]++;
     (A.punch ||= new Array(168).fill(0))[d.getDay() * 24 + d.getHours()]++;
-    if (!A.firstPrompt || d.getTime() < A.firstPrompt.ts) A.firstPrompt = { ts: d.getTime(), text: t.replace(/\s+/g, ' ').slice(0, 160), project: o.project ? path.basename(o.project) : null };
+    A.firstPrompt = betterFirst(A.firstPrompt, { ts: d.getTime(), text: t.replace(/\s+/g, ' ').slice(0, 160), project: o.project ? path.basename(o.project) : null, prose: isProse(t) });
   }
 } catch {}
 try {
@@ -290,8 +291,15 @@ const medianSession = sortedLens.length ? sortedLens[Math.floor(sortedLens.lengt
 
 // ---------- projects, use cases, tools ----------
 const projMap = {};
+// 09.12.2026: a collection folder is a start folder that has other start folders inside it
+// (e.g. ~/Documents/ClaudeCode with one project per subfolder). A session started there is
+// credited to the subfolder where at least half of its file work happened.
+const startFolders = [...new Set(sessionsMain.map(s => s.cwd).filter(Boolean))];
+const isCollection = dir => startFolders.some(f => f.startsWith(dir + path.sep));
+const collectionCache = {};
 for (const s of sessionsMain) {
-  const name = s.project || 'unknown';
+  let name = s.project || 'unknown';
+  if (s.cwd && s.sub && s.sub.w >= 6 && s.sub.w / s.sub.total >= 0.5 && (collectionCache[s.cwd] ??= isCollection(s.cwd))) name = s.sub.name;
   const p = (projMap[name] ||= { name, minutes: 0, summedMinutes: 0, sessions: 0, prompts: 0, map: new Uint8Array(wall.length) });
   p.summedMinutes += s.activeMin; p.sessions++; p.prompts += s.prompts;
   // local change: project hours are wall-clock, like the yearly total. Sessions running side
@@ -309,6 +317,15 @@ const caseTotal = sessionsMain.reduce((a, s) => a + s.prompts, 0) || 1;
 const useCases = Object.values(caseMap).sort((a, b) => b.prompts - a.prompts).map(c => ({ ...c, share: c.prompts / caseTotal }));
 const top = (o, n = 10) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, n).map(([name, count]) => ({ name, count }));
 const toolTotal = Object.values(A.tools || {}).reduce((a, b) => a + b, 0);
+// 09.12.2026: the top lists leave out what the desktop app does on its own: its ccd_* servers
+// (task list, session and window control) and the hand-back event of a helper agent.
+// The totals above still count them, like TodoWrite counts for terminal users.
+const INTERNAL_MCP = /^ccd_/;
+const mcpShown = Object.fromEntries(Object.entries(A.mcp || {}).filter(([k]) => !INTERNAL_MCP.test(k) && !/^[0-9a-f]{8}-[0-9a-f]{4}/i.test(k)));
+const internalMcpCalls = Object.entries(A.mcp || {}).filter(([k]) => INTERNAL_MCP.test(k)).reduce((a, [, n]) => a + n, 0);
+const toolsShown = { ...(A.tools || {}) };
+delete toolsShown.SubagentHandback;
+if (toolsShown.MCP) { toolsShown.MCP -= internalMcpCalls; if (toolsShown.MCP <= 0) delete toolsShown.MCP; }
 const langTotal = Object.values(A.langs || {}).reduce((a, b) => a + b, 0) || 1;
 const langs = top(A.langs, 8).map(l => ({ ...l, share: l.count / langTotal }));
 
@@ -472,6 +489,7 @@ const data = {
     filesTouched: A.filesTouched || 0, subagents: A.subagentsSpawned || 0, commits: A.gitCommits || 0, pushes: A.gitPushes || 0,
     webSearches: A.webSearches || 0, webFetches: A.webFetches || 0, toolCalls: toolTotal, projects: projects.length,
     versions: Object.keys(A.versions || {}).length, medianSessionMin: medianSession,
+    buttonReplies: A.buttonReplies || 0, autoPrompts: A.autoPrompts || 0,
     chats: chat?.conversations || 0, codeSessions: sessionsMain.filter(s => s.entry !== 'claude.ai').length,
   },
   chat,
@@ -479,8 +497,8 @@ const data = {
   value: { usd: Math.round(usd), perActiveDay: Math.round(perDay * 100) / 100, topPct, benchmark: 'Anthropic: about $13 per developer per active day, under $30 for 90% of users' },
   models: models.slice(0, 6),
   projects: projects.slice(0, 5).map(p => ({ name: p.name, hours: Math.round(p.minutes / 6) / 10, summedHours: Math.round(p.summedMinutes / 6) / 10, sessions: p.sessions, prompts: p.prompts })),
-  skills: top(skillAll, 5), skillParts, skillsToolOnly: top(A.skills, 5), slash: top(A.slash, 5), tools: top(A.tools, 8),
-  mcp: top(Object.fromEntries(Object.entries(A.mcp || {}).filter(([k]) => !/^[0-9a-f]{8}-[0-9a-f]{4}/i.test(k))), 5), agentTypes: top(A.agentTypes, 5),
+  skills: top(skillAll, 5), skillParts, skillsToolOnly: top(A.skills, 5), slash: top(A.slash, 5), tools: top(toolsShown, 8),
+  mcp: top(mcpShown, 5), agentTypes: top(A.agentTypes, 5),
   langs, useCases: useCases.slice(0, 8),
   clock: { hours: A.hours, peakHour, peakLabel: fmtHour(peakHour), label: clockLabel }, weekdays: A.weekdays,
   heat,

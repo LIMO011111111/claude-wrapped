@@ -110,14 +110,15 @@ export const REPEAT_MAX = 25;
 const RETRY = /\b(try again|retry|versuch(e|'?s| es)? (es )?(noch ?(ein)?mal|erneut)|nochmal versuchen|noch ?mal probieren)\b/;
 
 // Extremes and repeats for one human prompt (both readers). Slash commands are left out.
-export function scoreShape(A, prompt) {
+// masked: the text comes from the archive and is not readable, so only its length counts.
+export function scoreShape(A, prompt, masked = false) {
   const t = prompt.trim();
   if (!t || t.startsWith('/')) return;
   const n = [...t].length;
   if (n > A.longestChars) A.longestChars = n;
-  if (!A.shortest || n < A.shortest.chars) A.shortest = { chars: n, count: 1, text: n <= 5 ? t : null };
+  if (!A.shortest || n < A.shortest.chars) A.shortest = { chars: n, count: 1, text: n <= 5 && !masked ? t : null };
   else if (n === A.shortest.chars) A.shortest.count++;
-  if (n <= REPEAT_MAX) {
+  if (n <= REPEAT_MAX && !masked) {
     const k = t.toLowerCase().replace(/\s+/g, ' ').replace(/[.!?]+$/, '');
     if (k) A.repeats[k] = (A.repeats[k] || 0) + 1;
   }
@@ -133,6 +134,20 @@ const DE_SWEARS = deOne('scheiß~|scheiss~|verdammt~|kacke|mist|verflucht~|zum k
 const DE_PUSHBACK = deOne('das ist falsch|das stimmt nicht|stimmt nicht|immer noch (?:nicht|kaputt|falsch)|(?:geht|funktioniert|klappt) (?:immer noch |so |leider )?nicht|nicht das,? was ich|versuch~ (?:es )?(?:noch ?(?:ein)?mal|erneut)|hast du kaputt');
 const DE_WOW = deOne('perfekt|genial|mega|klasse|hammer|sehr gut|sehr schön|wunderschön|geil|krass|richtig stark|stark gemacht');
 
+const EN_PLEASE = /\b(please|pls|plz)\b/;
+const EN_THANKS = /\b(thank you|thanks|thx|ty|appreciate it)\b/;
+const EN_SORRY = /\b(sorry|my bad|apologies)\b/;
+const EN_SWEARS = /\b(wtf|wth|ffs|fuck\w*|shit\w*|damn\w*|goddamn|ugh+|bruh)\b/;
+const EN_PUSHBACK = /\b(that'?s wrong|still (not|broken|doesn'?t|isn'?t)|not what i (asked|wanted)|doesn'?t work|try again|you broke|nope)\b/;
+const EN_WOW = /\b(wow|amazing|incredible|perfect|beautiful|love it|nailed it|awesome|insane)\b/;
+
+// Every word list the counts depend on. The archive (archive.mjs) keeps these words readable and masks the rest.
+export const COUNTED_WORDS = [
+  ...CATEGORIES.flatMap(([, en, ger]) => [en, ger]), RETRY,
+  EN_PLEASE, EN_THANKS, EN_SORRY, EN_SWEARS, EN_PUSHBACK, EN_WOW,
+  DE_PLEASE, DE_THANKS, DE_SORRY, DE_SWEARS, DE_PUSHBACK, DE_WOW,
+].map(r => new RegExp(r.source, 'g'));
+
 // Counts one human prompt into the aggregate: words, the receipts, questions, and ALL CAPS.
 // Returns the prompt's word count.
 export function scorePrompt(A, prompt) {
@@ -140,12 +155,12 @@ export function scorePrompt(A, prompt) {
   A.promptWords += words;
   const low = prompt.toLowerCase();
   // English lists, then the German ones (09.12.2026)
-  if (/\b(please|pls|plz)\b/.test(low) || DE_PLEASE.test(low)) A.please++;
-  if (/\b(thank you|thanks|thx|ty|appreciate it)\b/.test(low) || DE_THANKS.test(low)) A.thanks++;
-  if (/\b(sorry|my bad|apologies)\b/.test(low) || DE_SORRY.test(low)) A.sorry++;
-  if (/\b(wtf|wth|ffs|fuck\w*|shit\w*|damn\w*|goddamn|ugh+|bruh)\b/.test(low) || DE_SWEARS.test(low)) A.swears++;
-  if (/\b(that'?s wrong|still (not|broken|doesn'?t|isn'?t)|not what i (asked|wanted)|doesn'?t work|try again|you broke|nope)\b/.test(low) || DE_PUSHBACK.test(low)) A.pushback++;
-  if (/\b(wow|amazing|incredible|perfect|beautiful|love it|nailed it|awesome|insane)\b/.test(low) || DE_WOW.test(low)) A.wow++;
+  if (EN_PLEASE.test(low) || DE_PLEASE.test(low)) A.please++;
+  if (EN_THANKS.test(low) || DE_THANKS.test(low)) A.thanks++;
+  if (EN_SORRY.test(low) || DE_SORRY.test(low)) A.sorry++;
+  if (EN_SWEARS.test(low) || DE_SWEARS.test(low)) A.swears++;
+  if (EN_PUSHBACK.test(low) || DE_PUSHBACK.test(low)) A.pushback++;
+  if (EN_WOW.test(low) || DE_WOW.test(low)) A.wow++;
   if (prompt.includes('?')) A.questions++;
   const letters = prompt.replace(/[^A-Za-zÄÖÜäöüß]/g, '');
   if (letters.length >= 12 && letters.replace(/[^A-ZÄÖÜ]/g, '').length / letters.length > 0.75) A.allCaps++;

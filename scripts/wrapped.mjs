@@ -2,7 +2,7 @@
 // Claude Wrapped: reads your local Claude Code history and builds a
 // Wrapped-style story page. Everything stays on this computer.
 //
-//   node wrapped.mjs [--year 2026] [--name Alex] [--chat <claude.ai export .zip or folder>] [--out <dir>] [--template cards|classic] [--no-open]
+//   node wrapped.mjs [--year 2026] [--name Alex] [--chat <claude.ai export .zip or folder>] [--out <dir>] [--template cards|classic] [--archive <dir>] [--no-open]
 //
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,6 +24,8 @@ const OPEN = !argv.includes('--no-open');
 const CHAT = (v => (v && v !== true ? String(v) : null))(arg('chat', null));
 const OUT_DIR = path.resolve(String(arg('out', path.join(os.homedir(), 'claude-wrapped'))));
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+// archive.mjs keeps slim copies of sessions that Claude Code deletes; they are read when the original is gone
+const ARCHIVE_DIR = path.resolve(String(arg('archive', path.join(os.homedir(), 'claude-wrapped', 'archive'))), 'projects');
 const log = (...a) => process.stderr.write(a.join(' ') + '\n');
 // cards: one scrolling column of story cards (default). classic: the original tap-through story with music.
 const TEMPLATE = String(arg('template', 'cards'));
@@ -31,7 +33,7 @@ if (!['cards', 'classic'].includes(TEMPLATE)) { log(`Unknown --template ${TEMPLA
 
 // ---------- find transcripts ----------
 const projectsDir = path.join(CLAUDE_DIR, 'projects');
-if (!fs.existsSync(projectsDir) && !CHAT) {
+if (!fs.existsSync(projectsDir) && !fs.existsSync(ARCHIVE_DIR) && !CHAT) {
   log(`No Claude Code history found at ${projectsDir}. Run some Claude Code sessions first, or pass --chat <your claude.ai export zip>.`);
   process.exit(2);
 }
@@ -40,21 +42,26 @@ function walk(dir, out) {
   for (const e of ents) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, out);
-    else if (e.name.endsWith('.jsonl')) {
+    else if (e.name.endsWith('.jsonl') || e.name.endsWith('.jsonl.gz')) {
       try { const st = fs.statSync(p); if (new Date(st.mtimeMs).getFullYear() >= YEAR) out.push({ p, size: st.size }); } catch {}
     }
   }
   return out;
 }
 const groups = [];
-for (const d of (fs.existsSync(projectsDir) ? fs.readdirSync(projectsDir, { withFileTypes: true }) : [])) {
-  if (!d.isDirectory()) continue;
-  const files = walk(path.join(projectsDir, d.name), []);
+const projectFolders = new Set([projectsDir, ARCHIVE_DIR].flatMap(r => fs.existsSync(r) ? fs.readdirSync(r, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : []));
+let archivedFiles = 0;
+for (const name of projectFolders) {
+  const files = walk(path.join(projectsDir, name), []);
+  for (const f of walk(path.join(ARCHIVE_DIR, name), [])) {
+    if (fs.existsSync(path.join(projectsDir, path.relative(ARCHIVE_DIR, f.p).replace(/\.gz$/, '')))) continue; // the original is still here
+    files.push(f); archivedFiles++;
+  }
   if (files.length) groups.push({ files, size: files.reduce((a, f) => a + f.size, 0) });
 }
 const totalFiles = groups.reduce((a, g) => a + g.files.length, 0);
 const totalBytes = groups.reduce((a, g) => a + g.size, 0);
-if (totalFiles) log(`Claude Wrapped ${YEAR}: reading ${totalFiles} session files (${(totalBytes / 1e9).toFixed(2)} GB) from ${projectsDir}`);
+if (totalFiles) log(`Claude Wrapped ${YEAR}: reading ${totalFiles} session files (${(totalBytes / 1e9).toFixed(2)} GB) from ${projectsDir}${archivedFiles ? `, ${archivedFiles} of them from the archive` : ''}`);
 const noHistory = () => {
   log(`\nNo Claude Code sessions from ${YEAR} were found on this computer, so there's nothing to wrap yet.`);
   log(`Use Claude Code for a few days and run this again. Older years: add --year ${YEAR - 1}. Claude app user? Export your data from claude.ai (Settings > Privacy > Export data) and add --chat <the zip>.`);

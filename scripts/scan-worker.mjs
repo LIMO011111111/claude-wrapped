@@ -3,6 +3,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import fs from 'node:fs';
 import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { GAP_CAP_MS, categorize, dayKey, inc, wordCount, newAgg, scorePrompt, scoreReply, scoreShape, isProse, betterFirst } from './common.mjs';
 
 const { files, year, mode, skip } = workerData; // mode 'uuids': list line ids only; otherwise full scan, skipping lines owned by another file
@@ -75,6 +76,11 @@ function humanText(content) {
 
 // Calls cb(lineBuffer) for every non-empty line of a file (4 MB chunks, lines may span chunks).
 function readLines(file, cb) {
+  if (file.endsWith('.gz')) { // archived session (archive.mjs): small, read in one go
+    const data = gunzipSync(fs.readFileSync(file));
+    for (let start = 0; start < data.length;) { let nl = data.indexOf(10, start); if (nl === -1) nl = data.length; if (nl > start) cb(data.subarray(start, nl)); start = nl + 1; }
+    return;
+  }
   const fd = fs.openSync(file, 'r');
   const CHUNK = 1 << 22;
   const buf = Buffer.allocUnsafe(CHUNK);
@@ -117,7 +123,7 @@ function lineUuid(line) {
 
 function processFile(file) {
   const isSub = /[\\/]subagents[\\/]/.test(file);
-  const sessionId = path.basename(file, '.jsonl');
+  const sessionId = path.basename(file).replace(/\.jsonl(\.gz)?$/, '');
   const project = file.split(/[\\/]projects[\\/]/)[1]?.split(/[\\/]/)[0] || 'unknown';
   let stat;
   try { stat = fs.statSync(file); } catch { return; }
@@ -283,7 +289,7 @@ function handleLine(line, S, isSub, touch, skipSet) {
           const ext = base === 'dockerfile' ? 'dockerfile' : base.includes('.') ? base.split('.').pop() : '';
           const lang = LANGS[ext];
           if (lang) inc(A.langs, lang, name === 'Read' ? 1 : 3);
-          if (name !== 'Read') fileHashes.add(fnv(fp));
+          if (name !== 'Read') fileHashes.add(inp.fh ?? fnv(fp)); // archived lines carry the hash instead of the path
           // which direct subfolder of the start folder was worked in (not for worktrees)
           if (!isSub && S.cwd && !/[\\/]\.claude[\\/]worktrees[\\/]/.test(S.cwd)) {
             const w = name === 'Read' ? 1 : 3;
@@ -350,11 +356,11 @@ function handleLine(line, S, isSub, touch, skipSet) {
   A.weekdays[d.getDay()]++;
   if (o.entrypoint) inc(A.entrypoints, o.entrypoint);
   const words = scorePrompt(A, prompt);
-  scoreShape(A, prompt);
+  scoreShape(A, prompt, !!o.masked);
   
   if (S.textPrompts < 3) { S.text += ' ' + prompt.slice(0, 1500); S.textPrompts++; }
   const snippet = prompt.replace(/\s+/g, ' ').slice(0, 160);
-  A.firstPrompt = betterFirst(A.firstPrompt, { ts, text: snippet, project: projectName(S.cwd), prose: isProse(prompt) });
+  A.firstPrompt = betterFirst(A.firstPrompt, { ts, text: snippet, project: projectName(S.cwd), prose: !o.masked && isProse(prompt) });
   if (!A.longestPrompt || words > A.longestPrompt.words) A.longestPrompt = { ts, words };
 }
 
